@@ -1,6 +1,8 @@
 namespace PixlPunkt.Tests;
 
+using PixlPunkt.Core.Enums;
 using PixlPunkt.Core.Imaging;
+using PixlPunkt.Core.Selection;
 using FluentAssertions;
 
 /// <summary>
@@ -181,10 +183,9 @@ public class PixelOpsTests
         // Act
         var (buf, w, h) = PixelOps.RotateNearest(src, 4, 2, 90);
 
-        // Assert - should be ~2x4 (tall) with some expansion
-        // Rotated bounds are larger due to diagonal fitting
-        w.Should().BeGreaterThanOrEqualTo(2);
-        h.Should().BeGreaterThanOrEqualTo(4);
+        // Assert - exactly 2x4 (tall)
+        w.Should().Be(2);
+        h.Should().Be(4);
     }
 
     [Test]
@@ -196,9 +197,9 @@ public class PixelOpsTests
         // Act
         var (buf, w, h) = PixelOps.RotateNearest(src, 10, 10, 180);
 
-        // Assert - 180 rotation should maintain dimensions (allow +1 for floating-point rounding in bounds calc)
-        w.Should().BeInRange(10, 11);
-        h.Should().BeInRange(10, 11);
+        // Assert - 180 rotation maintains dimensions exactly
+        w.Should().Be(10);
+        h.Should().Be(10);
     }
 
     [Test]
@@ -213,6 +214,83 @@ public class PixelOpsTests
         // Assert - 45 degree rotation expands to fit diagonal
         w.Should().BeGreaterThan(10);
         h.Should().BeGreaterThan(10);
+    }
+
+    // A right angle moves every pixel to another pixel's exact spot, so nothing should be
+    // sampled: same pixels, new places. Trig noise used to grow the bounds by one, which put
+    // every sample on x.5, and banker's rounding then doubled some pixels and dropped others.
+    private static readonly object[] RightAngleCases =
+    {
+        new object[] { 10, 10 }, new object[] { 16, 16 }, new object[] { 31, 31 }, new object[] { 32, 32 },
+        new object[] { 64, 64 }, new object[] { 4, 2 }, new object[] { 6, 2 }, new object[] { 7, 5 },
+        new object[] { 17, 33 }, new object[] { 100, 50 },
+    };
+
+    private static byte[] CreateUniquePixelBuffer(int w, int h)
+    {
+        var buf = new byte[w * h * 4];
+        for (int i = 0; i < w * h; i++)
+        {
+            buf[i * 4 + 0] = (byte)i;
+            buf[i * 4 + 1] = (byte)(i >> 8);
+            buf[i * 4 + 2] = (byte)(i >> 16);
+            buf[i * 4 + 3] = 255;
+        }
+        return buf;
+    }
+
+    private static void AssertExactRightAngle(byte[] src, int sw, int sh, byte[] buf, int w, int h, int quarterTurns)
+    {
+        (w, h).Should().Be(quarterTurns % 2 == 0 ? (sw, sh) : (sh, sw));
+        for (int y = 0; y < h; y++)
+        {
+            for (int x = 0; x < w; x++)
+            {
+                (int sx, int sy) = quarterTurns switch
+                {
+                    1 => (y, sh - 1 - x),
+                    2 => (sw - 1 - x, sh - 1 - y),
+                    _ => (sw - 1 - y, x),
+                };
+                int d = (y * w + x) * 4, s = (sy * sw + sx) * 4;
+                if (buf[d] != src[s] || buf[d + 1] != src[s + 1] || buf[d + 2] != src[s + 2] || buf[d + 3] != src[s + 3])
+                    Assert.Fail($"{sw}x{sh} at {quarterTurns * 90} degrees: pixel ({x},{y}) should have come from ({sx},{sy})");
+            }
+        }
+    }
+
+    [TestCaseSource(nameof(RightAngleCases))]
+    public void RotateNearest_RightAngles_MovePixelsWithoutSampling(int sw, int sh)
+    {
+        var src = CreateUniquePixelBuffer(sw, sh);
+        foreach (int turns in new[] { 1, 2, 3 })
+        {
+            var (buf, w, h) = PixelOps.RotateNearest(src, sw, sh, turns * 90.0);
+            AssertExactRightAngle(src, sw, sh, buf, w, h, turns);
+        }
+    }
+
+    [TestCaseSource(nameof(RightAngleCases))]
+    public void RotateNearest_NegativeAndWrappedRightAngles_MatchThePositiveTurn(int sw, int sh)
+    {
+        var src = CreateUniquePixelBuffer(sw, sh);
+
+        var (ccw, cw, ch) = SelectionBufferOps.BuildRotated(src, sw, sh, -90.0, RotationMode.NearestNeighbor);
+        AssertExactRightAngle(src, sw, sh, ccw, cw, ch, 3);
+
+        var (wrapped, ww, wh) = SelectionBufferOps.BuildRotated(src, sw, sh, 450.0, RotationMode.NearestNeighbor);
+        AssertExactRightAngle(src, sw, sh, wrapped, ww, wh, 1);
+    }
+
+    [TestCaseSource(nameof(RightAngleCases))]
+    public void RotateSpriteApprox_RightAngles_KeepExactBounds(int sw, int sh)
+    {
+        var src = CreateUniquePixelBuffer(sw, sh);
+        foreach (int turns in new[] { 1, 2, 3 })
+        {
+            var (_, w, h) = PixelOps.RotateSpriteApprox(src, sw, sh, turns * 90.0);
+            (w, h).Should().Be(turns % 2 == 0 ? (sw, sh) : (sh, sw));
+        }
     }
 
     [Test]
@@ -254,9 +332,9 @@ public class PixelOpsTests
         // Act
         PixelOps.RotatedBounds(100, 50, rad90, out int outW, out int outH);
 
-        // Assert - should swap dimensions approximately
-        outW.Should().BeGreaterThanOrEqualTo(50);
-        outH.Should().BeGreaterThanOrEqualTo(100);
+        // Assert - swaps dimensions exactly
+        outW.Should().Be(50);
+        outH.Should().Be(100);
     }
 
     // ════════════════════════════════════════════════════════════════════

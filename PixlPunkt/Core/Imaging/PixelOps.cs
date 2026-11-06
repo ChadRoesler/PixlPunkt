@@ -235,8 +235,13 @@ namespace PixlPunkt.Core.Imaging
         {
             double cos = Math.Abs(Math.Cos(rad));
             double sin = Math.Abs(Math.Sin(rad));
-            outW = Math.Max(1, (int)Math.Ceiling(w * cos + h * sin));
-            outH = Math.Max(1, (int)Math.Ceiling(w * sin + h * cos));
+
+            // cos(90deg) and sin(180deg) come back as about 1e-16, not 0. Ceiling must not turn
+            // that into a whole extra row: it shifts the centre half a pixel, every sample lands
+            // on x.5, and nearest neighbour then doubles some pixels and drops others.
+            const double noise = 1e-9;
+            outW = Math.Max(1, (int)Math.Ceiling(w * cos + h * sin - noise));
+            outH = Math.Max(1, (int)Math.Ceiling(w * sin + h * cos - noise));
         }
 
         /// <summary>
