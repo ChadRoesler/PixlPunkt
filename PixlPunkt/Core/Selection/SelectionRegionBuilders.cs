@@ -26,8 +26,8 @@ namespace PixlPunkt.Core.Selection
             }
 
             var (mask, mw, mh) = f.GetTransformedShape();
-            int ox = f.OrigCenterX - mw / 2;
-            int oy = f.OrigCenterY - mh / 2;
+            int ox = SelectionBufferOps.CentredOrigin(f.OrigCenterX, mw);
+            int oy = SelectionBufferOps.CentredOrigin(f.OrigCenterY, mh);
 
             // The shape is placed in world space through the region's offset, the same way a
             // live drag does, so a shape hanging off the canvas is kept whole. The local mask is

@@ -118,6 +118,17 @@ namespace PixlPunkt.Core.Settings
         /// </summary>
         public string? LogLevel { get; set; } = "Information";
 
+        /// <summary>
+        /// How many recent steps the step recorder keeps, which is how many a crash log shows.
+        /// </summary>
+        public int RecordedStepCount { get; set; } = Logging.StepRecorder.DefaultCapacity;
+
+        /// <summary>
+        /// Whether to record steps that never reach history as well (tool changes, document and
+        /// layer switches, canvas clicks), writing them to the log as they happen.
+        /// </summary>
+        public bool RecordAllSteps { get; set; }
+
         // ====================================================================
         // UPDATE SETTINGS
         // ====================================================================
@@ -180,6 +191,7 @@ namespace PixlPunkt.Core.Settings
                         loaded.PaletteSwatchSize = Math.Clamp(loaded.PaletteSwatchSize, 8, 64);
                         loaded.TileSwatchSize = Math.Clamp(loaded.TileSwatchSize, 16, 128);
                         if (string.IsNullOrEmpty(loaded.LogLevel)) loaded.LogLevel = "Information";
+                        loaded.RecordedStepCount = Math.Clamp(loaded.RecordedStepCount, Logging.StepRecorder.MinCapacity, Logging.StepRecorder.MaxCapacity);
                         if (string.IsNullOrEmpty(loaded.DefaultPalette)) loaded.DefaultPalette = FallbackPaletteName;
                         return loaded;
                     }

@@ -228,7 +228,18 @@
                                 </StackPanel>
                             </StackPanel>
 
-                            <TextBlock Text="Logs are automatically rotated daily and kept for 7 days." 
+                            <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                <TextBlock Text="Steps Shown in Crash Logs" VerticalAlignment="Center" Opacity="0.9"/>
+                                <NumberBox x:Name="RecordedStepCountBox" Minimum="1" Maximum="500" Value="10" Width="100" SpinButtonPlacementMode="Compact"/>
+                            </StackPanel>
+
+                            <StackPanel Spacing="2">
+                                <CheckBox x:Name="RecordAllStepsCheck" Content="Record all steps"/>
+                                <TextBlock Text="Undo history is always recorded. This adds tool changes, document and layer switches, and canvas clicks, and writes them to the log as they happen, at the Information level."
+                                           Opacity="0.5" FontSize="11" TextWrapping="Wrap"/>
+                            </StackPanel>
+
+                            <TextBlock Text="Logs are automatically rotated daily and kept for 7 days."
                                        Opacity="0.5" FontSize="11" TextWrapping="Wrap"/>
                         </StackPanel>
                     </Border>

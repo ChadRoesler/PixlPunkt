@@ -494,54 +494,95 @@ namespace PixlPunkt.Core.Selection
         /// Adds another region to this selection (union).
         /// </summary>
         /// <param name="other">Region to union with this selection.</param>
-        /// <exception cref="InvalidOperationException">Thrown if dimensions don't match.</exception>
         /// <remarks>
-        /// Performs bitwise OR of both masks. Expands bounds to union of both regions' bounds.
+        /// Works on what the two regions select in world space, so they need not share a mask size
+        /// or an offset: a shape scaled past the canvas leaves this mask larger than the document
+        /// for good. The mask grows if the added pixels fall outside it.
         /// </remarks>
         public void AddRegion(SelectionRegion other)
         {
             _version++;
-            if (other._w != _w || other._h != _h)
-                throw new InvalidOperationException("SelectionRegion size mismatch");
+            RecomputeBoundsIfNeeded();
+            other.RecomputeBoundsIfNeeded();
+            if (other.IsEmpty) return;
 
-            int len = _m.Length;
-            for (int i = 0; i < len; i++)
-                if (other._m[i] != 0)
-                    _m[i] = 1;
+            GrowToCover(other.Bounds);
 
-            // Expand bounds to include other's bounds
-            if (IsEmpty)
-                _bounds = other._bounds;
-            else if (!other.IsEmpty)
+            var ob = other._bounds;
+            int dx = other._offsetX - _offsetX, dy = other._offsetY - _offsetY;
+            for (int y = ob.Y; y < ob.Y + ob.Height; y++)
             {
-                int x0 = Math.Min(_bounds.X, other._bounds.X);
-                int y0 = Math.Min(_bounds.Y, other._bounds.Y);
-                int x1 = Math.Max(_bounds.X + _bounds.Width, other._bounds.X + other._bounds.Width);
-                int y1 = Math.Max(_bounds.Y + _bounds.Height, other._bounds.Y + other._bounds.Height);
+                int srcRow = y * other._w, dstRow = (y + dy) * _w;
+                for (int x = ob.X; x < ob.X + ob.Width; x++)
+                    if (other._m[srcRow + x] != 0)
+                        _m[dstRow + x + dx] = 1;
+            }
+
+            // Expand bounds to include other's bounds, now in this region's local space
+            int ox0 = ob.X + dx, oy0 = ob.Y + dy;
+            int ox1 = ox0 + ob.Width, oy1 = oy0 + ob.Height;
+            if (IsEmpty)
+                _bounds = CreateRect(ox0, oy0, ob.Width, ob.Height);
+            else
+            {
+                int x0 = Math.Min(_bounds.X, ox0);
+                int y0 = Math.Min(_bounds.Y, oy0);
+                int x1 = Math.Max(_bounds.X + _bounds.Width, ox1);
+                int y1 = Math.Max(_bounds.Y + _bounds.Height, oy1);
                 _bounds = CreateRect(x0, y0, x1 - x0, y1 - y0);
             }
+        }
+
+        /// <summary>
+        /// Reallocates the mask, if needed, so it covers a rectangle given in world space. What is
+        /// selected stays where it is in world space; only the local frame changes.
+        /// </summary>
+        private void GrowToCover(RectInt32 world)
+        {
+            int left = Math.Min(_offsetX, world.X);
+            int top = Math.Min(_offsetY, world.Y);
+            int right = Math.Max(_offsetX + _w, world.X + world.Width);
+            int bottom = Math.Max(_offsetY + _h, world.Y + world.Height);
+            int newW = right - left, newH = bottom - top;
+            if (newW == _w && newH == _h) return;   // already covers it (the offset cannot have moved)
+
+            int shiftX = _offsetX - left, shiftY = _offsetY - top;
+            var next = new byte[newW * newH];
+            for (int y = 0; y < _h; y++)
+                Array.Copy(_m, y * _w, next, (y + shiftY) * newW + shiftX, _w);
+
+            _m = next;
+            _w = newW;
+            _h = newH;
+            _offsetX = left;
+            _offsetY = top;
+            if (!IsEmpty)
+                _bounds = CreateRect(_bounds.X + shiftX, _bounds.Y + shiftY, _bounds.Width, _bounds.Height);
         }
 
         /// <summary>
         /// Intersects this selection with another region.
         /// </summary>
         /// <param name="other">Region to intersect with.</param>
-        /// <exception cref="InvalidOperationException">Thrown if dimensions don't match.</exception>
         /// <remarks>
-        /// Performs bitwise AND of both masks. Triggers bounds recomputation since intersection
-        /// may create gaps or shrinkage.
+        /// Works in world space, so the regions need not share a mask size or an offset (see
+        /// <see cref="AddRegion"/>). Triggers bounds recomputation since intersection may create
+        /// gaps or shrinkage.
         /// </remarks>
         public void IntersectRegion(SelectionRegion other)
         {
             _version++;
-            if (other._w != _w || other._h != _h)
-                throw new InvalidOperationException("SelectionRegion size mismatch");
+            other.RecomputeBoundsIfNeeded();
 
-            int len = _m.Length;
-            for (int i = 0; i < len; i++)
-                if (other._m[i] == 0)
-                    _m[i] = 0;
+            for (int y = 0; y < _h; y++)
+            {
+                int row = y * _w;
+                for (int x = 0; x < _w; x++)
+                    if (_m[row + x] != 0 && !other.Contains(x + _offsetX, y + _offsetY))
+                        _m[row + x] = 0;
+            }
 
+            _boundsInvalid = false;
             RecomputeBounds();
         }
 
@@ -549,21 +590,24 @@ namespace PixlPunkt.Core.Selection
         /// Subtracts another region from this selection.
         /// </summary>
         /// <param name="other">Region to subtract.</param>
-        /// <exception cref="InvalidOperationException">Thrown if dimensions don't match.</exception>
         /// <remarks>
-        /// Performs bitwise AND NOT (clears bits where other is set). Triggers bounds recomputation.
+        /// Works in world space, so the regions need not share a mask size or an offset (see
+        /// <see cref="AddRegion"/>). Triggers bounds recomputation.
         /// </remarks>
         public void SubtractRegion(SelectionRegion other)
         {
             _version++;
-            if (other._w != _w || other._h != _h)
-                throw new InvalidOperationException("SelectionRegion size mismatch");
+            other.RecomputeBoundsIfNeeded();
 
-            int len = _m.Length;
-            for (int i = 0; i < len; i++)
-                if (other._m[i] != 0)
-                    _m[i] = 0;
+            for (int y = 0; y < _h; y++)
+            {
+                int row = y * _w;
+                for (int x = 0; x < _w; x++)
+                    if (_m[row + x] != 0 && other.Contains(x + _offsetX, y + _offsetY))
+                        _m[row + x] = 0;
+            }
 
+            _boundsInvalid = false;
             RecomputeBounds();
         }
 

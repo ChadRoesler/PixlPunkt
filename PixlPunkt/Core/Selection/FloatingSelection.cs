@@ -1,6 +1,7 @@
 using System;
 using PixlPunkt.Core.Document.Layer;
 using PixlPunkt.Core.Enums;
+using PixlPunkt.Core.Imaging;
 using Windows.Graphics;
 
 namespace PixlPunkt.Core.Selection
@@ -150,6 +151,9 @@ namespace PixlPunkt.Core.Selection
         /// Nearest-neighbour resample of the mask to a new size, for a scale bake that resamples
         /// the pixels to the same size. Call before <see cref="Width"/>/<see cref="Height"/>
         /// change. A mask that is not the buffer's size (offloaded) is left alone.
+        /// Samples exactly as <see cref="PixelOps.ResizeNearest"/> does: the live preview of the
+        /// shape comes from that, so sampling any other way makes the marquee change on release
+        /// and stop matching the pixels. A rectangle is all ones and would never show it.
         /// </summary>
         public void ResampleMask(int newW, int newH)
         {
@@ -157,13 +161,14 @@ namespace PixlPunkt.Core.Selection
             if (newW == Width && newH == Height) return;
 
             var next = new byte[newW * newH];
+            double stepX = (double)Width / newW, stepY = (double)Height / newH;
             for (int y = 0; y < newH; y++)
             {
-                int sy = Math.Min(Height - 1, (int)((y + 0.5) * Height / newH));
+                int sy = Math.Min(Height - 1, (int)(y * stepY));
                 int srow = sy * Width, drow = y * newW;
                 for (int x = 0; x < newW; x++)
                 {
-                    int sx = Math.Min(Width - 1, (int)((x + 0.5) * Width / newW));
+                    int sx = Math.Min(Width - 1, (int)(x * stepX));
                     next[drow + x] = Mask[srow + sx];
                 }
             }

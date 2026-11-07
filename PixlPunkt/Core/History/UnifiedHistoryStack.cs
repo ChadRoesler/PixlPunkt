@@ -53,6 +53,14 @@ namespace PixlPunkt.Core.History
         private bool _savePointReachable = true;
 
         /// <summary>
+        /// The name of the document this history belongs to, read each time so it follows a
+        /// rename. Only used to label <see cref="StepRecorder"/> steps.
+        /// </summary>
+        public Func<string?>? OwnerName { get; set; }
+
+        private void RecordStep(string action, IHistoryItem? item) => StepRecorder.RecordHistory(action, item, OwnerName?.Invoke());
+
+        /// <summary>
         /// Gets a value indicating whether undo is available.
         /// </summary>
         public bool CanUndo => _undo.Count > 0;
@@ -219,6 +227,7 @@ namespace PixlPunkt.Core.History
             var group = _openGroup;
             _openGroup = null;
             if (group == null) return;
+            RecordStep("Cancel", group);
             group.Undo();
             group.Dispose();
         }
@@ -276,6 +285,7 @@ namespace PixlPunkt.Core.History
 
             _undo.Push(item);
             _redo.Clear();
+            RecordStep("Push", item);
 
             // Track memory usage
             _memoryManager?.TrackItem(item);
@@ -301,6 +311,9 @@ namespace PixlPunkt.Core.History
 
             // Ensure item is loaded if it was offloaded
             _memoryManager?.EnsureLoaded(item);
+
+            // Before running it, so if the undo itself is what crashes it is still on the trail.
+            RecordStep("Undo", item);
 
             try
             {
@@ -331,6 +344,9 @@ namespace PixlPunkt.Core.History
             // Ensure item is loaded if it was offloaded
             _memoryManager?.EnsureLoaded(item);
 
+            // Before running it; see UndoInternal.
+            RecordStep("Redo", item);
+
             try
             {
                 item.Redo();
@@ -351,6 +367,9 @@ namespace PixlPunkt.Core.History
         /// </summary>
         public void Clear(bool resetSaveState = true)
         {
+            if (TotalCount > 0)
+                RecordStep("Clear", null);
+
             // Dispose all items that support it
             foreach (var item in _undo)
             {

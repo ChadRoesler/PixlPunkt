@@ -368,6 +368,12 @@ namespace PixlPunkt.Core.Logging
             WriteLog(LogEventLevel.Fatal, exception, message);
         }
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static void Fatal(string messageTemplate, params object[] propertyValues)
+        {
+            WriteLog(LogEventLevel.Fatal, messageTemplate, propertyValues);
+        }
+
         // INTERNAL HELPERS
         
         [MethodImpl(MethodImplOptions.AggressiveInlining)]

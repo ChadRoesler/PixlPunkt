@@ -137,7 +137,7 @@ namespace PixlPunkt.Core.Tools.Selection
         /// <summary>
         /// Executes the magic wand selection algorithm with current settings.
         /// </summary>
-        private void PerformWandSelection(int startX, int startY)
+        internal void PerformWandSelection(int startX, int startY)
         {
             var layer = _getActiveLayer();
             if (layer == null)

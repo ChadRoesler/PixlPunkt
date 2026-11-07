@@ -473,13 +473,15 @@ namespace PixlPunkt.Core.Tools.Tile
         /// <summary>
         /// Rotates pixels around center using the specified interpolation mode.
         /// </summary>
-        private static byte[] RotatePixels(byte[] source, int w, int h, double angle, RotationMode mode)
+        internal static byte[] RotatePixels(byte[] source, int w, int h, double angle, RotationMode mode)
         {
             var result = new byte[source.Length];
             double cos = Math.Cos(-angle);
             double sin = Math.Sin(-angle);
-            double cx = w / 2.0;
-            double cy = h / 2.0;
+            // x and y below are pixel indices, so the tile's centre is (w - 1) / 2. Using w / 2
+            // would shift the picture a pixel and lose a row off the far edge.
+            double cx = (w - 1) / 2.0;
+            double cy = (h - 1) / 2.0;
 
             for (int y = 0; y < h; y++)
             {
@@ -495,8 +497,11 @@ namespace PixlPunkt.Core.Tools.Tile
 
                     if (mode == RotationMode.NearestNeighbor)
                     {
-                        int sx = (int)Math.Round(srcX);
-                        int sy = (int)Math.Round(srcY);
+                        // A non-square tile whose sides differ by an odd amount lands on x.5 at a
+                        // right angle. Math.Round's default (round half to even) would double
+                        // every other pixel there; always rounding the same way just shifts them.
+                        int sx = (int)Math.Round(srcX, MidpointRounding.AwayFromZero);
+                        int sy = (int)Math.Round(srcY, MidpointRounding.AwayFromZero);
 
                         if (sx >= 0 && sx < w && sy >= 0 && sy < h)
                         {
@@ -520,11 +525,12 @@ namespace PixlPunkt.Core.Tools.Tile
         /// <summary>
         /// Scales pixels around center using the specified interpolation mode.
         /// </summary>
-        private static byte[] ScalePixels(byte[] source, int w, int h, double scaleX, double scaleY, ScaleMode mode)
+        internal static byte[] ScalePixels(byte[] source, int w, int h, double scaleX, double scaleY, ScaleMode mode)
         {
             var result = new byte[source.Length];
-            double cx = w / 2.0;
-            double cy = h / 2.0;
+            // Pixel indices, so the centre is (w - 1) / 2; see RotatePixels.
+            double cx = (w - 1) / 2.0;
+            double cy = (h - 1) / 2.0;
 
             for (int y = 0; y < h; y++)
             {

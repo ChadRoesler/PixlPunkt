@@ -53,6 +53,7 @@ namespace PixlPunkt.Core.Voxel.Tools
                 return true;
 
             _activeToolId = toolId;
+            PixlPunkt.Core.Logging.StepRecorder.RecordAction("Voxel tool", toolId);
             ActiveToolChanged?.Invoke(_activeToolId);
             OptionsChanged?.Invoke();
             return true;

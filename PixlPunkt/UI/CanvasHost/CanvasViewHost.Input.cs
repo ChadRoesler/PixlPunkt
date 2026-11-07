@@ -4,6 +4,7 @@ using Microsoft.UI.Input;
 using Microsoft.UI.Xaml.Input;
 using PixlPunkt.Core.Animation;
 using PixlPunkt.Core.Document.Layer;
+using PixlPunkt.Core.Logging;
 using PixlPunkt.Core.Enums;
 using PixlPunkt.Core.History;
 using PixlPunkt.Core.Tools;
@@ -311,10 +312,25 @@ namespace PixlPunkt.UI.CanvasHost
         // INPUT - POINTER PRESSED
         // ════════════════════════════════════════════════════════════════════
 
+        /// <summary>Notes a press on the canvas for the step recorder: the tool, where, and how.</summary>
+        private void RecordCanvasClickStep(PointerRoutedEventArgs e)
+        {
+            var point = e.GetCurrentPoint(_mainCanvas);
+            var doc = ScreenToDocPoint(point.Position);
+            string button = point.Properties.IsRightButtonPressed ? "right"
+                : point.Properties.IsMiddleButtonPressed ? "middle"
+                : "left";
+            string modifiers = e.KeyModifiers == Windows.System.VirtualKeyModifiers.None ? "" : $" {e.KeyModifiers}";
+            StepRecorder.RecordAction("Click", $"{_toolState?.ActiveToolId ?? "(no tool)"} at ({(int)doc.X},{(int)doc.Y}) {button}{modifiers}", Document?.Name);
+        }
+
         private void CanvasView_PointerPressed(object sender, PointerRoutedEventArgs e)
         {
             // Notify that the canvas was interacted with (for keyboard shortcut routing)
             NotifyCanvasInteracted();
+
+            if (StepRecorder.RecordAll)
+                RecordCanvasClickStep(e);
 
             // ════════════════════════════════════════════════════════════════════
             // EXTERNAL DROPPER MODE - intercepts all pointer input for color picker windows

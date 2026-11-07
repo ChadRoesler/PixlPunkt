@@ -126,6 +126,7 @@ public partial class App : Application
         try
         {
             LoggingService.ApplyLogLevelFromSettings();
+            StepRecorder.Configure(settings.RecordedStepCount, settings.RecordAllSteps);
         }
         catch (Exception ex)
         {
@@ -270,7 +271,7 @@ public partial class App : Application
         {
             try
             {
-                LoggingService.Fatal("XAML unhandled exception", e.Exception);
+                CrashLog.Write("XAML unhandled exception", e.Exception);
                 LoggingService.Debug($"XAML unhandled: {e.Exception}");
                 if (e.Exception.InnerException != null)
                 {
@@ -291,7 +292,7 @@ public partial class App : Application
             {
                 try
                 {
-                    LoggingService.Fatal("AppDomain unhandled exception", ex);
+                    CrashLog.Write("AppDomain unhandled exception", ex);
                 }
                 catch
                 {

@@ -10,6 +10,14 @@ namespace PixlPunkt.Core.Selection
     /// </summary>
     public static class SelectionBufferOps
     {
+        /// <summary>
+        /// Where a transformed buffer of <paramref name="size"/> pixels starts when centred on
+        /// <paramref name="centre"/>. Pixels live on the grid, so an odd size cannot be truly
+        /// centred and this picks the side. The preview, the marquee and the commit all use it so
+        /// they cannot disagree about where the pixels are.
+        /// </summary>
+        public static int CentredOrigin(int centre, int size) => centre - size / 2;
+
         public static (byte[] buf, int w, int h) BuildScaled(byte[] src, int sw, int sh, double sx, double sy, ScaleMode filter)
         {
             int outW = Math.Max(1, (int)Math.Round(sw * sx));

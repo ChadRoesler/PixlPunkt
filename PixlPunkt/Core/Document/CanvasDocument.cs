@@ -289,9 +289,24 @@ namespace PixlPunkt.Core.Document
         public event Action? ActiveLayerChanged;
         public event Action? DocumentModified;
 
+        // The event also fires for changes that leave the same layer active, so remember which one
+        // was last reported. By name, so the recorder cannot keep a deleted layer's pixels alive.
+        private string? _lastRecordedLayerName;
+
+        private void RecordActiveLayerStep()
+        {
+            if (!StepRecorder.RecordAll) return;
+            string layerName = ActiveLayer?.Name ?? "(none)";
+            if (layerName == _lastRecordedLayerName) return;
+            _lastRecordedLayerName = layerName;
+            StepRecorder.RecordAction("Layer", layerName, Name);
+        }
+
         public CanvasDocument(string name, int pxW, int pxH, SizeInt32 tileSize, SizeInt32 tileCounts)
         {
             Name = name;
+            History.OwnerName = () => Name;
+            ActiveLayerChanged += RecordActiveLayerStep;
             PixelWidth = pxW;
             PixelHeight = pxH;
             TileSize = tileSize;

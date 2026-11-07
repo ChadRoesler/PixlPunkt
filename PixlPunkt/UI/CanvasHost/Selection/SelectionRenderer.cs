@@ -106,11 +106,6 @@ namespace PixlPunkt.UI.CanvasHost.Selection
             bool hasCumulativeRotation = Math.Abs(_state.CumulativeAngleDeg) > 0.1;
             bool needsTransform = hasScale || hasDragRotation || hasCumulativeRotation;
 
-            float pivotDocX = _state.OrigCenterX;
-            float pivotDocY = _state.OrigCenterY;
-            float pivotViewX = (float)(dest.X + pivotDocX * scale);
-            float pivotViewY = (float)(dest.Y + pivotDocY * scale);
-
             byte[] renderBuf;
             int renderW, renderH;
             float drawX, drawY;
@@ -149,8 +144,9 @@ namespace PixlPunkt.UI.CanvasHost.Selection
                 renderBuf = _state.PreviewBuf!;
                 renderW = _state.PreviewW;
                 renderH = _state.PreviewH;
-                drawX = pivotViewX - (float)(renderW * scale / 2.0);
-                drawY = pivotViewY - (float)(renderH * scale / 2.0);
+                // On the grid, exactly where the marquee is and where a commit will land it.
+                drawX = (float)(dest.X + Core.Selection.SelectionBufferOps.CentredOrigin(_state.OrigCenterX, renderW) * scale);
+                drawY = (float)(dest.Y + Core.Selection.SelectionBufferOps.CentredOrigin(_state.OrigCenterY, renderH) * scale);
             }
             else
             {
@@ -357,8 +353,11 @@ namespace PixlPunkt.UI.CanvasHost.Selection
                     // rasterised outline only takes over after commit.
                     int scaledW = Math.Max(1, (int)Math.Round(_state.OrigW * _state.ScaleX));
                     int scaledH = Math.Max(1, (int)Math.Round(_state.OrigH * _state.ScaleY));
-                    float cx = (float)(dest.X + _state.OrigCenterX * scale);
-                    float cy = (float)(dest.Y + _state.OrigCenterY * scale);
+                    // Centred on the rotated picture as drawn (DrawFloatingSelection runs first this
+                    // frame and sets PreviewW/H), so the frame stays on the pixels when the
+                    // picture's size comes out odd and it has to sit to one side of the centre.
+                    float cx = (float)(dest.X + (Core.Selection.SelectionBufferOps.CentredOrigin(_state.OrigCenterX, _state.PreviewW) + _state.PreviewW / 2.0) * scale);
+                    float cy = (float)(dest.Y + (Core.Selection.SelectionBufferOps.CentredOrigin(_state.OrigCenterY, _state.PreviewH) + _state.PreviewH / 2.0) * scale);
                     float rectLeft = cx - (float)(scaledW * scale / 2.0);
                     float rectTop = cy - (float)(scaledH * scale / 2.0);
                     float rectW = (float)(scaledW * scale);

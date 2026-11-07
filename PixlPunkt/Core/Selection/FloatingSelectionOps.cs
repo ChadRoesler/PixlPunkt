@@ -115,7 +115,7 @@ namespace PixlPunkt.Core.Selection
             var (rotBuf, rotW, rotH, _, _, _) = Rasterize(f);
             int cx = f.OrigCenterX;
             int cy = f.OrigCenterY;
-            var dstRect = CreateRect(cx - rotW / 2, cy - rotH / 2, rotW, rotH);
+            var dstRect = CreateRect(SelectionBufferOps.CentredOrigin(cx, rotW), SelectionBufferOps.CentredOrigin(cy, rotH), rotW, rotH);
             var dstClamp = ClampToSurface(dstRect, sw, sh);
 
             if (dstClamp.Width == 0 || dstClamp.Height == 0)
@@ -212,7 +212,7 @@ namespace PixlPunkt.Core.Selection
             var (rotBuf, rotW, rotH, _, _, _) = Rasterize(f);
             int cx = f.OrigCenterX;
             int cy = f.OrigCenterY;
-            PixelRectOps.BlitAlphaOver(copy, layerW, layerH, cx - rotW / 2, cy - rotH / 2, rotBuf, rotW, rotH);
+            PixelRectOps.BlitAlphaOver(copy, layerW, layerH, SelectionBufferOps.CentredOrigin(cx, rotW), SelectionBufferOps.CentredOrigin(cy, rotH), rotBuf, rotW, rotH);
             return copy;
         }
 

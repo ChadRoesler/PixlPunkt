@@ -122,6 +122,12 @@ namespace PixlPunkt.UI.Settings
             // Initialize log level combo selection
             InitializeLogLevelCombo(s.LogLevel);
 
+            // Initialize the step recorder options
+            RecordedStepCountBox.Minimum = StepRecorder.MinCapacity;
+            RecordedStepCountBox.Maximum = StepRecorder.MaxCapacity;
+            RecordedStepCountBox.Value = s.RecordedStepCount;
+            RecordAllStepsCheck.IsChecked = s.RecordAllSteps;
+
             // Initialize all panels
             UpdateBrushPanelInfo();
             UpdateTemplatePanelInfo();
@@ -874,6 +880,12 @@ namespace PixlPunkt.UI.Settings
                         LoggingService.SetMinimumLevel(lvl);
                     }
                 }
+
+                // Apply the step recorder options (a cleared NumberBox reads as NaN)
+                if (!double.IsNaN(RecordedStepCountBox.Value))
+                    s.RecordedStepCount = Math.Clamp((int)RecordedStepCountBox.Value, StepRecorder.MinCapacity, StepRecorder.MaxCapacity);
+                s.RecordAllSteps = RecordAllStepsCheck.IsChecked == true;
+                StepRecorder.Configure(s.RecordedStepCount, s.RecordAllSteps);
 
                 // Apply animation settings
                 SaveAnimationSettings();

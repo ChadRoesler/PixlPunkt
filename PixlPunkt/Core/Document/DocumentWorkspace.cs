@@ -67,6 +67,7 @@ namespace PixlPunkt.Core.Document
         {
             if (ActiveDocument == doc) return;
             ActiveDocument = doc;
+            PixlPunkt.Core.Logging.StepRecorder.RecordAction("Document", doc?.Name ?? "(none)");
             ActiveDocumentChanged?.Invoke();
         }
 
@@ -84,6 +85,7 @@ namespace PixlPunkt.Core.Document
             if (ActiveDocument == doc)
                 ActiveDocument = null;
 
+            PixlPunkt.Core.Logging.StepRecorder.RecordAction("Close document", doc.Name ?? "(unnamed)");
             Documents.Remove(doc);
             ActiveDocumentChanged?.Invoke();
         }

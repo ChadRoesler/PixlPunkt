@@ -229,6 +229,7 @@ namespace PixlPunkt.Core.Tools
 
             LoggingService.Debug("Tool switched from={PreviousId} to={CurrentId} category={Category}",
                 previousId, toolId, GetCategory(toolId));
+            StepRecorder.RecordAction("Tool", $"{previousId} -> {toolId}");
 
             ToolIdChanged?.Invoke(CurrentToolId);
             ActiveToolIdChanged?.Invoke(ActiveToolId);
@@ -252,6 +253,7 @@ namespace PixlPunkt.Core.Tools
 
             LoggingService.Debug("Tool override started overrideId={OverrideId} baseId={BaseId}",
                 toolId, CurrentToolId);
+            StepRecorder.RecordAction("Tool override", $"{toolId} over {CurrentToolId}");
 
             ActiveToolIdChanged?.Invoke(ActiveToolId);
         }
@@ -271,6 +273,7 @@ namespace PixlPunkt.Core.Tools
 
             LoggingService.Debug("Tool override ended overrideId={OverrideId} restoredId={RestoredId}",
                 overrideId, CurrentToolId);
+            StepRecorder.RecordAction("Tool override ended", $"back to {CurrentToolId}");
 
             ActiveToolIdChanged?.Invoke(ActiveToolId);
         }
