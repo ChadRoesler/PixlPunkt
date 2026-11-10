@@ -12941,6 +12941,12 @@
             discards a redo stack that still held it.
             </summary>
         </member>
+        <member name="P:PixlPunkt.Core.History.UnifiedHistoryStack.OwnerName">
+            <summary>
+            The name of the document this history belongs to, read each time so it follows a
+            rename. Only used to label <see cref="T:PixlPunkt.Core.Logging.StepRecorder"/> steps.
+            </summary>
+        </member>
         <member name="P:PixlPunkt.Core.History.UnifiedHistoryStack.CanUndo">
             <summary>
             Gets a value indicating whether undo is available.
@@ -13956,6 +13962,20 @@
             Creates image export data.
             </summary>
         </member>
+        <member name="T:PixlPunkt.Core.Logging.CrashLog">
+            <summary>
+            Writes an unhandled exception to the log along with what led up to it. A stack trace only
+            shows the last step of a crash that took several to set up.
+            </summary>
+        </member>
+        <member name="M:PixlPunkt.Core.Logging.CrashLog.Write(System.String,System.Exception)">
+            <summary>
+            Logs the exception, then the recent steps as a separate entry directly under it, so a
+            problem with the steps can never cost the exception itself.
+            </summary>
+            <param name="source">Which handler caught it.</param>
+            <param name="exception">The exception.</param>
+        </member>
         <member name="T:PixlPunkt.Core.Logging.LoggingService">
             <summary>
             Application logging service using Serilog.
@@ -14011,6 +14031,97 @@
             <summary>
             Shuts down the logging service and flushes any pending log entries.
             </summary>
+        </member>
+        <member name="T:PixlPunkt.Core.Logging.RecordedStep">
+            <summary>One thing that happened, as the step recorder saw it.</summary>
+            <param name="Number">Position in this session's steps, counting from 1.</param>
+            <param name="Time">Local time of the step.</param>
+            <param name="Action">What kind of step: Push, Undo, Redo, Cancel, Clear, Tool, Click, ...</param>
+            <param name="Detail">The history item's description, or what else there is to say about the step.</param>
+            <param name="ItemType">The history item's type name, if the step has an item.</param>
+            <param name="Document">The name of the document the step happened in, if known.</param>
+        </member>
+        <member name="M:PixlPunkt.Core.Logging.RecordedStep.#ctor(System.Int64,System.DateTime,System.String,System.String,System.String,System.String)">
+            <summary>One thing that happened, as the step recorder saw it.</summary>
+            <param name="Number">Position in this session's steps, counting from 1.</param>
+            <param name="Time">Local time of the step.</param>
+            <param name="Action">What kind of step: Push, Undo, Redo, Cancel, Clear, Tool, Click, ...</param>
+            <param name="Detail">The history item's description, or what else there is to say about the step.</param>
+            <param name="ItemType">The history item's type name, if the step has an item.</param>
+            <param name="Document">The name of the document the step happened in, if known.</param>
+        </member>
+        <member name="P:PixlPunkt.Core.Logging.RecordedStep.Number">
+            <summary>Position in this session's steps, counting from 1.</summary>
+        </member>
+        <member name="P:PixlPunkt.Core.Logging.RecordedStep.Time">
+            <summary>Local time of the step.</summary>
+        </member>
+        <member name="P:PixlPunkt.Core.Logging.RecordedStep.Action">
+            <summary>What kind of step: Push, Undo, Redo, Cancel, Clear, Tool, Click, ...</summary>
+        </member>
+        <member name="P:PixlPunkt.Core.Logging.RecordedStep.Detail">
+            <summary>The history item's description, or what else there is to say about the step.</summary>
+        </member>
+        <member name="P:PixlPunkt.Core.Logging.RecordedStep.ItemType">
+            <summary>The history item's type name, if the step has an item.</summary>
+        </member>
+        <member name="P:PixlPunkt.Core.Logging.RecordedStep.Document">
+            <summary>The name of the document the step happened in, if known.</summary>
+        </member>
+        <member name="T:PixlPunkt.Core.Logging.StepRecorder">
+            <summary>
+            A short rolling record of what has just happened, across every open document, in the order
+            it happened. A crash log prints it to show what led up to the crash.
+            </summary>
+            <remarks>
+            <para>
+            History steps are always recorded. The undo stack cannot stand in for this: after an undo
+            the step is still in the timeline, so "undo, undo, deselect" is indistinguishable from
+            never having undone. Only text is held, never the items, so this cannot keep the pixel
+            buffers of discarded history alive.
+            </para>
+            <para>
+            With <see cref="P:PixlPunkt.Core.Logging.StepRecorder.RecordAll"/> on, steps that never reach history are recorded too (tool
+            changes, document and layer switches, canvas clicks) and also written to the log as they
+            happen, because something looking wrong does not crash and never gets a crash report.
+            </para>
+            </remarks>
+        </member>
+        <member name="F:PixlPunkt.Core.Logging.StepRecorder.DefaultCapacity">
+            <summary>How many steps are kept until the settings say otherwise.</summary>
+        </member>
+        <member name="P:PixlPunkt.Core.Logging.StepRecorder.RecordAll">
+            <summary>Whether steps that never reach history are recorded and logged live.</summary>
+        </member>
+        <member name="P:PixlPunkt.Core.Logging.StepRecorder.Capacity">
+            <summary>How many recent steps are kept.</summary>
+        </member>
+        <member name="P:PixlPunkt.Core.Logging.StepRecorder.TotalRecorded">
+            <summary>How many steps have been recorded this session, including those no longer kept.</summary>
+        </member>
+        <member name="M:PixlPunkt.Core.Logging.StepRecorder.Configure(System.Int32,System.Boolean)">
+            <summary>Applies the settings. Shrinking drops the oldest steps.</summary>
+        </member>
+        <member name="M:PixlPunkt.Core.Logging.StepRecorder.RecordHistory(System.String,PixlPunkt.Core.History.IHistoryItem,System.String)">
+            <summary>
+            Records a history step. Never throws: this runs inside history operations, and a failure
+            to keep notes must not become a failure of the edit.
+            </summary>
+        </member>
+        <member name="M:PixlPunkt.Core.Logging.StepRecorder.RecordAction(System.String,System.String,System.String)">
+            <summary>
+            Records a step that never reaches history, if <see cref="P:PixlPunkt.Core.Logging.StepRecorder.RecordAll"/> is on, and writes
+            it to the log. History steps are not logged here since the history stack logs its own.
+            </summary>
+        </member>
+        <member name="M:PixlPunkt.Core.Logging.StepRecorder.Recent">
+            <summary>The kept steps, oldest first.</summary>
+        </member>
+        <member name="M:PixlPunkt.Core.Logging.StepRecorder.Reset">
+            <summary>Back to how a session starts, for tests.</summary>
+        </member>
+        <member name="M:PixlPunkt.Core.Logging.StepRecorder.Format">
+            <summary>The kept steps as a block of text for a log.</summary>
         </member>
         <member name="T:PixlPunkt.Core.Painting.BrushMaskCache">
             <summary>
@@ -19003,6 +19114,9 @@
             Nearest-neighbour resample of the mask to a new size, for a scale bake that resamples
             the pixels to the same size. Call before <see cref="P:PixlPunkt.Core.Selection.FloatingSelection.Width"/>/<see cref="P:PixlPunkt.Core.Selection.FloatingSelection.Height"/>
             change. A mask that is not the buffer's size (offloaded) is left alone.
+            Samples exactly as <see cref="M:PixlPunkt.Core.Imaging.PixelOps.ResizeNearest(System.Byte[],System.Int32,System.Int32,System.Int32,System.Int32)"/> does: the live preview of the
+            shape comes from that, so sampling any other way makes the marquee change on release
+            and stop matching the pixels. A rectangle is all ones and would never show it.
             </summary>
         </member>
         <member name="P:PixlPunkt.Core.Selection.FloatingSelection.ScaledW">
@@ -19066,6 +19180,14 @@
             <summary>
             Scale and rotate operations on a floating selection's pixel buffer. Used identically by
             the on-screen preview and by the commit path so both produce the same pixels.
+            </summary>
+        </member>
+        <member name="M:PixlPunkt.Core.Selection.SelectionBufferOps.CentredOrigin(System.Int32,System.Int32)">
+            <summary>
+            Where a transformed buffer of <paramref name="size"/> pixels starts when centred on
+            <paramref name="centre"/>. Pixels live on the grid, so an odd size cannot be truly
+            centred and this picks the side. The preview, the marquee and the commit all use it so
+            they cannot disagree about where the pixels are.
             </summary>
         </member>
         <member name="M:PixlPunkt.Core.Selection.SelectionBufferOps.BuildTransformedMask(System.Byte[],System.Int32,System.Int32,System.Double,System.Double,System.Double,PixlPunkt.Core.Enums.RotationMode)">
@@ -19260,20 +19382,27 @@
             Adds another region to this selection (union).
             </summary>
             <param name="other">Region to union with this selection.</param>
-            <exception cref="T:System.InvalidOperationException">Thrown if dimensions don't match.</exception>
             <remarks>
-            Performs bitwise OR of both masks. Expands bounds to union of both regions' bounds.
+            Works on what the two regions select in world space, so they need not share a mask size
+            or an offset: a shape scaled past the canvas leaves this mask larger than the document
+            for good. The mask grows if the added pixels fall outside it.
             </remarks>
+        </member>
+        <member name="M:PixlPunkt.Core.Selection.SelectionRegion.GrowToCover(Windows.Graphics.RectInt32)">
+            <summary>
+            Reallocates the mask, if needed, so it covers a rectangle given in world space. What is
+            selected stays where it is in world space; only the local frame changes.
+            </summary>
         </member>
         <member name="M:PixlPunkt.Core.Selection.SelectionRegion.IntersectRegion(PixlPunkt.Core.Selection.SelectionRegion)">
             <summary>
             Intersects this selection with another region.
             </summary>
             <param name="other">Region to intersect with.</param>
-            <exception cref="T:System.InvalidOperationException">Thrown if dimensions don't match.</exception>
             <remarks>
-            Performs bitwise AND of both masks. Triggers bounds recomputation since intersection
-            may create gaps or shrinkage.
+            Works in world space, so the regions need not share a mask size or an offset (see
+            <see cref="M:PixlPunkt.Core.Selection.SelectionRegion.AddRegion(PixlPunkt.Core.Selection.SelectionRegion)"/>). Triggers bounds recomputation since intersection may create
+            gaps or shrinkage.
             </remarks>
         </member>
         <member name="M:PixlPunkt.Core.Selection.SelectionRegion.SubtractRegion(PixlPunkt.Core.Selection.SelectionRegion)">
@@ -19281,9 +19410,9 @@
             Subtracts another region from this selection.
             </summary>
             <param name="other">Region to subtract.</param>
-            <exception cref="T:System.InvalidOperationException">Thrown if dimensions don't match.</exception>
             <remarks>
-            Performs bitwise AND NOT (clears bits where other is set). Triggers bounds recomputation.
+            Works in world space, so the regions need not share a mask size or an offset (see
+            <see cref="M:PixlPunkt.Core.Selection.SelectionRegion.AddRegion(PixlPunkt.Core.Selection.SelectionRegion)"/>). Triggers bounds recomputation.
             </remarks>
         </member>
         <member name="M:PixlPunkt.Core.Selection.SelectionRegion.RecomputeBounds">
@@ -20434,6 +20563,17 @@
         <member name="P:PixlPunkt.Core.Settings.AppSettings.LogLevel">
             <summary>
             Minimum log level for application logging (Serilog level name).
+            </summary>
+        </member>
+        <member name="P:PixlPunkt.Core.Settings.AppSettings.RecordedStepCount">
+            <summary>
+            How many recent steps the step recorder keeps, which is how many a crash log shows.
+            </summary>
+        </member>
+        <member name="P:PixlPunkt.Core.Settings.AppSettings.RecordAllSteps">
+            <summary>
+            Whether to record steps that never reach history as well (tool changes, document and
+            layer switches, canvas clicks), writing them to the log as they happen.
             </summary>
         </member>
         <member name="P:PixlPunkt.Core.Settings.AppSettings.CheckForUpdatesOnStartup">
@@ -31137,6 +31277,9 @@
             Handles pointer released for symmetry axis dragging.
             Returns true if the event was handled.
             </summary>
+        </member>
+        <member name="M:PixlPunkt.UI.CanvasHost.CanvasViewHost.RecordCanvasClickStep(Microsoft.UI.Xaml.Input.PointerRoutedEventArgs)">
+            <summary>Notes a press on the canvas for the step recorder: the tool, where, and how.</summary>
         </member>
         <member name="M:PixlPunkt.UI.CanvasHost.CanvasViewHost.UpdateCursorCoordinatesDisplay(System.Int32,System.Int32)">
             <summary>

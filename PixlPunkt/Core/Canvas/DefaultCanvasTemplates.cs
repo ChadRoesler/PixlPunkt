@@ -16,6 +16,7 @@ namespace PixlPunkt.Core.Canvas
             var list = new List<CanvasTemplate>
             {
                PixlPunktDefault(),
+               SingleCanvas(),
                SimpleIcon(),
                SimpleCursor(),
                HighResIcon(),
@@ -35,6 +36,16 @@ namespace PixlPunkt.Core.Canvas
             TileHeight = 16,
             TileCountX = 8,
             TileCountY = 8,
+            IsBuiltIn = true
+        };
+
+        private static CanvasTemplate SingleCanvas() => new()
+        {
+            Name = "Single Canvas",
+            TileWidth = 128,
+            TileHeight = 128,
+            TileCountX = 1,
+            TileCountY = 1,
             IsBuiltIn = true
         };
 
