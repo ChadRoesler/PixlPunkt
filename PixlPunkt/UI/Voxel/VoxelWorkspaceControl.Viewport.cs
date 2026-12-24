@@ -836,6 +836,13 @@ namespace PixlPunkt.UI.Voxel
                 return TryDispatchActiveVoxelToolHandler(hostPoint, pointerProps, phase);
             }
 
+            // Letting go is the end of the stroke, not one more go at it. The last move already
+            // dealt with where the pointer is; applying again on release is what made one click
+            // create or delete twice (and Ctrl+click toggle a selection on and straight back off).
+            // Plug-in tools above still hear the release: what they do with it is theirs.
+            if (phase == ToolPointerPhase.Released)
+                return true;
+
             if (IsFaceToolActive(toolId))
             {
                 ApplyFacePainterActionAtHostPoint(hostPoint, continuousStroke);
@@ -848,7 +855,14 @@ namespace PixlPunkt.UI.Voxel
                 return false;
             }
 
-            if (!TryPickVoxelFaceAtHostPoint(hostPoint, out var picked))
+            // Create and delete aim at the model as it was when the button went down (see
+            // _voxelStrokeVolume); everything else aims at the model as it is.
+            bool edits = toolId == VoxelToolIds.VoxelCreate || toolId == VoxelToolIds.VoxelDelete;
+            if (edits && !continuousStroke)
+                _voxelStrokeVolume = _document.VoxelModel.TryCreateVoxelVolume(out var atPress) ? atPress : null;
+            var aimAt = edits ? (_voxelStrokeVolume ?? _lastVolume) : _lastVolume;
+
+            if (!TryPickVoxelFaceAtHostPoint(hostPoint, aimAt, out var picked))
             {
                 if (!continuousStroke && (toolId == VoxelToolIds.VoxelSelect || toolId == VoxelToolIds.VoxelMove))
                 {
@@ -897,6 +911,13 @@ namespace PixlPunkt.UI.Voxel
                 case VoxelToolIds.VoxelSelect:
                 case VoxelToolIds.VoxelMove:
                 {
+                    // Dragging across voxels selects each as it is reached; resting on one does not
+                    // select it again on every twitch of the pointer, which in Toggle mode flickered.
+                    var here = new Int3(picked.X, picked.Y, picked.Z);
+                    if (continuousStroke && _lastStrokeVoxel.HasValue && _lastStrokeVoxel.Value.Equals(here))
+                        return true;
+                    _lastStrokeVoxel = here;
+
                     var mode = GetSelectionModeFromModifiers();
                     if (_editEngine.SetSelection(new[] { new Int3(picked.X, picked.Y, picked.Z) }, mode))
                     {
@@ -1036,15 +1057,22 @@ namespace PixlPunkt.UI.Voxel
         }
 
         private bool TryPickVoxelFaceAtHostPoint(Windows.Foundation.Point hostPoint, out PickedVoxelFace picked)
+            => TryPickVoxelFaceAtHostPoint(hostPoint, _lastVolume, out picked);
+
+        /// <summary>
+        /// Picks against <paramref name="volume"/>, which need not be the one on screen: a create
+        /// or delete stroke picks against the model as it stood when the button went down.
+        /// </summary>
+        private bool TryPickVoxelFaceAtHostPoint(Windows.Foundation.Point hostPoint, VoxelVolume? volume, out PickedVoxelFace picked)
         {
             picked = default;
-            if (_lastVolume == null || _lastVolume.OccupiedCount == 0 || ViewportHost == null || _viewportBitmap == null)
+            if (volume == null || volume.OccupiedCount == 0 || ViewportHost == null || _viewportBitmap == null)
                 return false;
 
             if (!TryMapHostPointToCameraViewport(hostPoint, out float viewportX, out float viewportY))
                 return false;
 
-            return TryRayPickVoxelFace(_lastVolume, viewportX, viewportY, out picked);
+            return TryRayPickVoxelFace(volume, viewportX, viewportY, out picked);
         }
 
         private bool TryMapHostPointToCameraViewport(
@@ -1675,6 +1703,8 @@ namespace PixlPunkt.UI.Voxel
             var props = point.Properties;
             _lastPointerPos = point.Position;
             _lastStrokePaintFace = null;
+            _voxelStrokeVolume = null;
+            _lastStrokeVoxel = null;
             string? activeToolId = _voxelToolState.ActiveToolId;
             bool canUseVoxelTool =
                 (!string.IsNullOrWhiteSpace(activeToolId)) &&
@@ -1823,6 +1853,8 @@ namespace PixlPunkt.UI.Voxel
 
             _pointerDragMode = PointerDragMode.None;
             _lastStrokePaintFace = null;
+            _voxelStrokeVolume = null;
+            _lastStrokeVoxel = null;
             ((UIElement)sender).ReleasePointerCapture(e.Pointer);
             e.Handled = true;
         }

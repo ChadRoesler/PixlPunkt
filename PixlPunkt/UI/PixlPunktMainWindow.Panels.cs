@@ -90,6 +90,9 @@ namespace PixlPunkt.UI
             AnimationPanel.AnimationPreviewUndockRequested += OnAnimationPreviewUndockRequested;
             AnimationPanel.AnimationPreviewDockRequested += OnAnimationPreviewDockRequested;
 
+            // The drag bars between the sections
+            WireSidebarSplitters();
+
             // Initialize row heights based on initial minimized states
             UpdateSidebarRowHeights();
         }
@@ -120,121 +123,115 @@ namespace PixlPunkt.UI
             return true; // Default to docked if not found
         }
 
+        // ====================================================================
+        // SIDEBAR ROWS: who gets how much height, and the bars that change it
+        // ====================================================================
+        // The five sections, top to bottom, with the gap under each of the first four. A gap
+        // holds a SidebarRowSplitter: drag it and the section above trades height with the next
+        // expanded section below.
+
+        private static readonly string[] SidebarPanelIds = { "Preview", "Palette", "Tiles", "Layers", "History" };
+
+        private const double SidebarPanelMinHeight = 60;
+        private const double SidebarGapHeight = 6;
+
+        /// <summary>
+        /// Each section's share of the sidebar while it is expanded, as a star weight. All 1 until
+        /// a bar is dragged; a drag turns them into the heights the sections then have, in pixels,
+        /// so they still scale together when the window is resized. Kept here, not on the rows,
+        /// because minimizing a section makes its row Auto and expanding it must bring its share back.
+        /// Not saved between sessions.
+        /// </summary>
+        private readonly System.Collections.Generic.Dictionary<string, double> _sidebarWeights = new()
+        {
+            ["Preview"] = 1, ["Palette"] = 1, ["Tiles"] = 1, ["Layers"] = 1, ["History"] = 1
+        };
+
+        private RowDefinition? SidebarPanelRow(int i) => i switch
+        {
+            0 => PreviewRow, 1 => PaletteRow, 2 => TilesRow, 3 => LayersRow, 4 => HistoryRow, _ => null
+        };
+
+        private SectionCard? SidebarPanelCard(int i) => i switch
+        {
+            0 => PreviewCard, 1 => PaletteCard, 2 => TilesCard, 3 => LayersCard, 4 => HistoryCard, _ => null
+        };
+
+        private RowDefinition? SidebarGapRow(int i) => i switch
+        {
+            0 => PreviewSpacerRow, 1 => PaletteSpacerRow, 2 => TilesSpacerRow, 3 => LayersSpacerRow, _ => null
+        };
+
+        private SidebarRowSplitter? SidebarGapBar(int i) => i switch
+        {
+            0 => PreviewSpacer, 1 => PaletteSpacer, 2 => TilesSpacer, 3 => LayersSpacer, _ => null
+        };
+
+        /// <summary>Docked in the sidebar and not minimized: the section has a body, and a share of the height.</summary>
+        private bool IsSidebarPanelExpanded(int i) =>
+            IsPanelDocked(SidebarPanelIds[i]) && !(SidebarPanelCard(i)?.IsMinimized ?? false);
+
+        /// <summary>The first expanded section below <paramref name="i"/>, or -1.</summary>
+        private int NextExpandedSidebarPanel(int i)
+        {
+            for (int j = i + 1; j < SidebarPanelIds.Length; j++)
+                if (IsSidebarPanelExpanded(j)) return j;
+            return -1;
+        }
+
         /// <summary>
         /// Updates the sidebar row heights based on each panel's docked and minimized state.
-        /// Undocked panels get 0 height, minimized panels get Auto height, 
+        /// Undocked panels get 0 height, minimized panels get Auto height,
         /// expanded panels share the remaining space with star sizing.
         /// </summary>
+        /// <remarks>
+        /// History is sized like the other four. It used to get an Auto row whenever it was
+        /// docked, expanded or not, and an Auto row lets its content be any height: the list
+        /// inside had no limit, never scrolled, ran off the bottom of the window, and built a
+        /// row for every step in history instead of the dozen on screen, again on every change.
+        /// That was the lag with the panel open, and why it grew with the length of the session.
+        /// </remarks>
         private void UpdateSidebarRowHeights()
         {
-            // Preview panel (row 0) and spacer (row 1)
-            bool previewDocked = IsPanelDocked("Preview");
-            bool previewMinimized = PreviewCard?.IsMinimized ?? false;
-            if (PreviewRow != null)
+            for (int i = 0; i < SidebarPanelIds.Length; i++)
             {
-                if (!previewDocked)
+                var row = SidebarPanelRow(i);
+                if (row == null) continue;
+
+                if (!IsPanelDocked(SidebarPanelIds[i]))
                 {
-                    PreviewRow.Height = new GridLength(0);
-                    PreviewRow.MinHeight = 0;
+                    row.Height = new GridLength(0);
+                    row.MinHeight = 0;
                 }
-                else if (previewMinimized)
+                else if (SidebarPanelCard(i)?.IsMinimized ?? false)
                 {
-                    PreviewRow.Height = GridLength.Auto;
-                    PreviewRow.MinHeight = 0;
+                    row.Height = GridLength.Auto;
+                    row.MinHeight = 0;
                 }
                 else
                 {
-                    PreviewRow.Height = new GridLength(1, GridUnitType.Star);
-                    PreviewRow.MinHeight = 60;
+                    row.Height = new GridLength(_sidebarWeights[SidebarPanelIds[i]], GridUnitType.Star);
+                    row.MinHeight = SidebarPanelMinHeight;
                 }
             }
-            if (PreviewSpacerRow != null)
-                PreviewSpacerRow.Height = previewDocked && !previewMinimized ? new GridLength(4) : new GridLength(0);
-            if (PreviewSpacer != null)
-                PreviewSpacer.Visibility = previewDocked && !previewMinimized ? Visibility.Visible : Visibility.Collapsed;
 
-            // Palette panel (row 2) and spacer (row 3)
-            bool paletteDocked = IsPanelDocked("Palette");
-            bool paletteMinimized = PaletteCard?.IsMinimized ?? false;
-            if (PaletteRow != null)
+            // The gap under a section is there while that section is expanded, and it is a
+            // working drag bar when there is an expanded section somewhere below to trade with.
+            for (int i = 0; i < SidebarPanelIds.Length - 1; i++)
             {
-                if (!paletteDocked)
+                bool shown = IsSidebarPanelExpanded(i);
+
+                var gapRow = SidebarGapRow(i);
+                if (gapRow != null)
+                    gapRow.Height = new GridLength(shown ? SidebarGapHeight : 0);
+
+                var bar = SidebarGapBar(i);
+                if (bar != null)
                 {
-                    PaletteRow.Height = new GridLength(0);
-                    PaletteRow.MinHeight = 0;
-                }
-                else if (paletteMinimized)
-                {
-                    PaletteRow.Height = GridLength.Auto;
-                    PaletteRow.MinHeight = 0;
-                }
-                else
-                {
-                    PaletteRow.Height = new GridLength(1, GridUnitType.Star);
-                    PaletteRow.MinHeight = 60;
+                    bar.Visibility = shown ? Visibility.Visible : Visibility.Collapsed;
+                    bar.IsActive = shown && NextExpandedSidebarPanel(i) >= 0;
                 }
             }
-            if (PaletteSpacerRow != null)
-                PaletteSpacerRow.Height = paletteDocked && !paletteMinimized ? new GridLength(4) : new GridLength(0);
-            if (PaletteSpacer != null)
-                PaletteSpacer.Visibility = paletteDocked && !paletteMinimized ? Visibility.Visible : Visibility.Collapsed;
-
-            // Tiles panel (row 4) and spacer (row 5)
-            bool tilesDocked = IsPanelDocked("Tiles");
-            bool tilesMinimized = TilesCard?.IsMinimized ?? false;
-            if (TilesRow != null)
-            {
-                if (!tilesDocked)
-                {
-                    TilesRow.Height = new GridLength(0);
-                    TilesRow.MinHeight = 0;
-                }
-                else if (tilesMinimized)
-                {
-                    TilesRow.Height = GridLength.Auto;
-                    TilesRow.MinHeight = 0;
-                }
-                else
-                {
-                    TilesRow.Height = new GridLength(1, GridUnitType.Star);
-                    TilesRow.MinHeight = 60;
-                }
-            }
-            if (TilesSpacerRow != null)
-                TilesSpacerRow.Height = tilesDocked && !tilesMinimized ? new GridLength(4) : new GridLength(0);
-            if (TilesSpacer != null)
-                TilesSpacer.Visibility = tilesDocked && !tilesMinimized ? Visibility.Visible : Visibility.Collapsed;
-
-            // Layers panel (row 6) and spacer (row 7)
-            bool layersDocked = IsPanelDocked("Layers");
-            bool layersMinimized = LayersCard?.IsMinimized ?? false;
-            if (LayersRow != null)
-            {
-                if (!layersDocked)
-                {
-                    LayersRow.Height = new GridLength(0);
-                    LayersRow.MinHeight = 0;
-                }
-                else if (layersMinimized)
-                {
-                    LayersRow.Height = GridLength.Auto;
-                    LayersRow.MinHeight = 0;
-                }
-                else
-                {
-                    LayersRow.Height = new GridLength(1, GridUnitType.Star);
-                    LayersRow.MinHeight = 60;
-                }
-            }
-            if (LayersSpacerRow != null)
-                LayersSpacerRow.Height = layersDocked && !layersMinimized ? new GridLength(4) : new GridLength(0);
-            if (LayersSpacer != null)
-                LayersSpacer.Visibility = layersDocked && !layersMinimized ? Visibility.Visible : Visibility.Collapsed;
-
-            // History panel (row 8) - always Auto height when docked, 0 when undocked
-            bool historyDocked = IsPanelDocked("History");
-            if (HistoryRow != null)
-                HistoryRow.Height = historyDocked ? GridLength.Auto : new GridLength(0);
 
             // Force the sidebar grid to recalculate layout
             if (RightSidebar != null)
@@ -243,6 +240,79 @@ namespace PixlPunkt.UI
                 RightSidebar.InvalidateArrange();
                 RightSidebar.UpdateLayout();
             }
+        }
+
+        // ── dragging a bar ─────────────────────────────────────────────────
+
+        private int _sidebarDragAbove = -1, _sidebarDragBelow = -1;
+        private double _sidebarDragAboveStart, _sidebarDragBelowStart;
+
+        private void WireSidebarSplitters()
+        {
+            for (int i = 0; i < SidebarPanelIds.Length - 1; i++)
+            {
+                var bar = SidebarGapBar(i);
+                if (bar == null) continue;
+                bar.DragStarted += OnSidebarSplitterDragStarted;
+                bar.Dragged += OnSidebarSplitterDragged;
+                bar.DragCompleted += OnSidebarSplitterDragCompleted;
+            }
+        }
+
+        private void OnSidebarSplitterDragStarted(SidebarRowSplitter bar)
+        {
+            _sidebarDragAbove = _sidebarDragBelow = -1;
+
+            int gap = -1;
+            for (int i = 0; i < SidebarPanelIds.Length - 1; i++)
+                if (ReferenceEquals(SidebarGapBar(i), bar)) { gap = i; break; }
+            if (gap < 0 || !IsSidebarPanelExpanded(gap)) return;
+
+            int below = NextExpandedSidebarPanel(gap);
+            if (below < 0) return;
+
+            // From here the weights ARE the heights: every expanded section's weight becomes
+            // the height it has now, so the layout does not move, and a pixel of drag is a pixel
+            // taken from one row and given to the other.
+            for (int i = 0; i < SidebarPanelIds.Length; i++)
+            {
+                if (!IsSidebarPanelExpanded(i)) continue;
+                var row = SidebarPanelRow(i);
+                if (row == null || row.ActualHeight <= 0) continue;
+                _sidebarWeights[SidebarPanelIds[i]] = row.ActualHeight;
+                row.Height = new GridLength(row.ActualHeight, GridUnitType.Star);
+            }
+
+            _sidebarDragAbove = gap;
+            _sidebarDragBelow = below;
+            _sidebarDragAboveStart = SidebarPanelRow(gap)?.ActualHeight ?? 0;
+            _sidebarDragBelowStart = SidebarPanelRow(below)?.ActualHeight ?? 0;
+        }
+
+        private void OnSidebarSplitterDragged(SidebarRowSplitter bar, double dy)
+        {
+            if (_sidebarDragAbove < 0 || _sidebarDragBelow < 0) return;
+
+            var above = SidebarPanelRow(_sidebarDragAbove);
+            var below = SidebarPanelRow(_sidebarDragBelow);
+            if (above == null || below == null) return;
+
+            // The two rows keep their combined height; neither goes under the minimum.
+            double total = _sidebarDragAboveStart + _sidebarDragBelowStart;
+            if (total < SidebarPanelMinHeight * 2) return;
+
+            double a = Math.Clamp(_sidebarDragAboveStart + dy, SidebarPanelMinHeight, total - SidebarPanelMinHeight);
+            double b = total - a;
+
+            _sidebarWeights[SidebarPanelIds[_sidebarDragAbove]] = a;
+            _sidebarWeights[SidebarPanelIds[_sidebarDragBelow]] = b;
+            above.Height = new GridLength(a, GridUnitType.Star);
+            below.Height = new GridLength(b, GridUnitType.Star);
+        }
+
+        private void OnSidebarSplitterDragCompleted(SidebarRowSplitter bar)
+        {
+            _sidebarDragAbove = _sidebarDragBelow = -1;
         }
 
         // ====================================================================

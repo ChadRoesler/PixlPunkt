@@ -69,6 +69,9 @@ namespace PixlPunkt.UI.CanvasHost
 
         private void LiftSelectionWithHistory()
         {
+            // Never in answer to an event raised by an item that is being undone or redone:
+            // the lift would change the layer, and the stack would (rightly) refuse to record it.
+            if (Document.History.IsApplying) return;
             if (Document.Floating != null) return;
             if (Document.ActiveLayer is not RasterLayer rl) return;
 
@@ -86,6 +89,17 @@ namespace PixlPunkt.UI.CanvasHost
         /// <param name="keyframeIndex">Frame to capture the keyframe on; null = the current frame.</param>
         private void CommitFloatingWithHistory(int? keyframeIndex)
         {
+            // Not while an item is being undone or redone. Several things commit a floating
+            // selection as a side effect (leaving the Select tools, the timeline changing frame)
+            // and an item may set one of those off as it applies; the commit would then write
+            // pixels the stack refuses to record. The item being applied owns the floating
+            // selection for the length of the step, and says what becomes of it.
+            if (Document.History.IsApplying)
+            {
+                Core.Logging.LoggingService.Warning("A commit of the floating selection was asked for during undo/redo and skipped");
+                return;
+            }
+
             var floating = Document.Floating;
             if (floating == null) return;
             var layer = floating.Layer;

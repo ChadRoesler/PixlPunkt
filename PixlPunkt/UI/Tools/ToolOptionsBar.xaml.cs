@@ -229,7 +229,10 @@ namespace PixlPunkt.UI.Tools
                 var control = ToolOptionFactory.CreateControl(
                     option,
                     onEditStart: () => _dynamicEditInProgress = true,
-                    onEditEnd: () => _dynamicEditInProgress = false);
+                    onEditEnd: () => _dynamicEditInProgress = false,
+                    // While this bar writes values into the boxes (OnOptionsChanged), their
+                    // change events are the bar's own echo and must not reach the settings.
+                    isSyncing: () => _suppressSync);
 
                 if (control != null)
                 {

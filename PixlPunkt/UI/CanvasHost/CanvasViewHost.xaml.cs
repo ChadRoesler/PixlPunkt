@@ -948,10 +948,11 @@ namespace PixlPunkt.UI.CanvasHost
                 _toolState.ActiveToolIdChanged -= OnEffectiveToolChangedForPreview;
                 _toolState.ActiveToolIdChanged -= FontMetrics_OnActiveToolChanged;
                 _toolState.OptionsChanged -= OnOptionsChanged;
-                _toolState.SelectionCommitRequested -= CommitFloatingWithHistory;
-                _toolState.SelectionCancelRequested -= CancelSelection;
-                _toolState.SelectionFlipHorizontalRequested -= FlipSelectionHorizontal;
-                _toolState.SelectionFlipVerticalRequested -= FlipSelectionVertical;
+                _toolState.SelectionTransformRequested -= OnSelectionTransformRequested;
+                _toolState.SelectionCommitRequested -= OnSelectionCommitRequested;
+                _toolState.SelectionCancelRequested -= OnSelectionCancelRequested;
+                _toolState.SelectionFlipHorizontalRequested -= OnSelectionFlipHorizontalRequested;
+                _toolState.SelectionFlipVerticalRequested -= OnSelectionFlipVerticalRequested;
                 _toolState.Symmetry.Changed -= OnSymmetryChanged;
             }
 
@@ -983,10 +984,11 @@ namespace PixlPunkt.UI.CanvasHost
             _toolState.ActiveToolIdChanged += OnEffectiveToolChangedForPreview;
             _toolState.ActiveToolIdChanged += FontMetrics_OnActiveToolChanged;
             _toolState.OptionsChanged += OnOptionsChanged;
-            _toolState.SelectionCommitRequested += CommitFloatingWithHistory;
-            _toolState.SelectionCancelRequested += CancelSelection;
-            _toolState.SelectionFlipHorizontalRequested += FlipSelectionHorizontal;
-            _toolState.SelectionFlipVerticalRequested += FlipSelectionVertical;
+            _toolState.SelectionTransformRequested += OnSelectionTransformRequested;
+            _toolState.SelectionCommitRequested += OnSelectionCommitRequested;
+            _toolState.SelectionCancelRequested += OnSelectionCancelRequested;
+            _toolState.SelectionFlipHorizontalRequested += OnSelectionFlipHorizontalRequested;
+            _toolState.SelectionFlipVerticalRequested += OnSelectionFlipVerticalRequested;
             _toolState.Symmetry.Changed += OnSymmetryChanged;
 
             _palette.ForegroundChanged += OnFgChanged;
@@ -1005,7 +1007,37 @@ namespace PixlPunkt.UI.CanvasHost
 
             // Initial sync of brush preview from current tool's settings
             SyncBrushPreviewFromToolSettings();
+
+            // The selection reports to the Options bar through the subsystem, and this is where
+            // the tool state arrives. InitSelection runs from the constructor, before any tool
+            // state exists, and used to be the only place this was assigned: it assigned null,
+            // and NotifyToolState did nothing for the life of the host.
+            // The main window binds on every tab switch, so this also puts the bar on the
+            // selection of the canvas that has just come to the front.
+            // Binding is also this canvas coming to the front, so it takes the bar: there is one
+            // Options bar for every open canvas and it is about one selection at a time.
+            if (_selState != null)
+            {
+                _selState.ToolState = _toolState;
+                _selState.BarOwner = this;
+                _toolState.ClaimSelectionBar(this);
+                _selState.NotifyToolState();
+            }
         }
+
+        /// <summary>
+        /// True when the Options bar's selection controls are about this canvas: it is the one
+        /// in front, or the one last pressed. See <see cref="ToolState.ClaimSelectionBar"/>.
+        /// </summary>
+        private bool OwnsSelectionBar => _toolState?.OwnsSelectionBar(this) ?? false;
+
+        // The bar's buttons, heard by every open canvas and answered by the one the bar is about.
+        // The methods they lead to are also called directly (shortcuts, menus, tool changes) and
+        // stay unguarded: those callers have already chosen their canvas.
+        private void OnSelectionCommitRequested() { if (OwnsSelectionBar) CommitFloatingWithHistory(); }
+        private void OnSelectionCancelRequested() { if (OwnsSelectionBar) CancelSelection(); }
+        private void OnSelectionFlipHorizontalRequested(bool useGlobalAxis) { if (OwnsSelectionBar) FlipSelectionHorizontal(useGlobalAxis); }
+        private void OnSelectionFlipVerticalRequested(bool useGlobalAxis) { if (OwnsSelectionBar) FlipSelectionVertical(useGlobalAxis); }
 
         // ════════════════════════════════════════════════════════════════════
         // EVENT HANDLERS - STATE SYNC
@@ -1077,8 +1109,17 @@ namespace PixlPunkt.UI.CanvasHost
         }
 
         /// <summary>
-        /// Synchronizes tool options with the stroke engine and updates selection transform state.
+        /// Synchronizes tool options with the stroke engine, and takes the selection's modes
+        /// (scale filter, rotation mode, scale link) from the Options bar.
         /// </summary>
+        /// <remarks>
+        /// This no longer scales or rotates anything. It used to compare the bar's scale and
+        /// rotation with the selection on every option change and apply any difference, lifting
+        /// the selection to do it; but this event also fires when the canvas is only telling the
+        /// bar what the selection is, so a number left over from the last selection was applied
+        /// to the next one, and to one an undo had just brought back. Scale and rotation typed in
+        /// the bar now arrive in <see cref="OnSelectionTransformRequested"/> and nowhere else.
+        /// </remarks>
         private void OnOptionsChanged()
         {
             if (_toolState == null) return;
@@ -1089,73 +1130,85 @@ namespace PixlPunkt.UI.CanvasHost
             _fillContiguous = _toolState.FillContiguous;
             _fillTolerance = _toolState.FillTolerance;
 
-            // Selection transforms (Canvas is authoritative; avoid reentry)
+            // Selection modes: the bar is the authority, the selection follows.
+            // None of these needs the selection lifted - they are stored for the next transform.
             if (_toolState.ActiveCategory != ToolCategory.Select) return;
             if (_selApplyFromTool) return;
             if (_selState == null) return;
 
+            if (_toolState.RotationMode != _selState.RotMode)
+                _selState.RotMode = _toolState.RotationMode;
+
+            if (_toolState.SelScaleMode != _selState.ScaleFilter)
+                _selState.ScaleFilter = _toolState.SelScaleMode;
+
+            if (_toolState.SelScaleLink != _selState.ScaleLink)
+                _selState.ScaleLink = _toolState.SelScaleLink;
+
+            InvalidateMainCanvas();
+        }
+
+        /// <summary>
+        /// The user typed a scale or a rotation into the Options bar: apply it to the selection,
+        /// lifting it first if it is only a marquee.
+        /// </summary>
+        /// <remarks>
+        /// Only what was asked for is applied. A rotation request does not touch the scale and
+        /// the other way round, so the half of the bar the user did not touch is never read back
+        /// as an instruction.
+        /// </remarks>
+        private void OnSelectionTransformRequested(Core.Tools.Settings.SelectionTransformRequest what)
+        {
+            if (_toolState == null || _selState == null) return;
+            if (_toolState.ActiveCategory != ToolCategory.Select) return;
+            if (_selApplyFromTool) return;
+
+            // Every open canvas hears this; the one the bar is about answers it.
+            if (!OwnsSelectionBar) return;
+            if (!_selState.Active) return;
+
+            // Mid-undo the document is between two states and nothing may be lifted or pushed.
+            // Nothing in the bar can be typed then; this is here so that stays true.
+            if (Document.History.IsApplying) return;
+
+            // Read what was asked for before anything moves. Lifting raises SelectionChanged,
+            // and the canvas answers that by showing the bar the new float's numbers (100%, 0°),
+            // which are not what the user typed.
+            double wantX = _toolState.SelScalePercentX;
+            double wantY = _toolState.SelScalePercentY;
+            bool link = _toolState.SelScaleLink;
+            double angle = _toolState.RotationAngleDeg;
+            bool scaling = what == Core.Tools.Settings.SelectionTransformRequest.Scale;
+
+            SelectionTransformItem? step = null;
             try
             {
                 _selApplyFromTool = true;
 
-                double wantX = _toolState.SelScalePercentX;
-                double wantY = _toolState.SelScalePercentY;
-                bool link = _toolState.SelScaleLink;
-                ScaleMode scaleMode = _toolState.SelScaleMode;
-                double angle = _toolState.RotationAngleDeg;
-                RotationMode rotMode = _toolState.RotationMode;
-
-                bool needsRedraw = false;
-
-                // Check if any transform parameter changed that requires lifting
-                bool scaleChanged = Math.Abs(wantX - _selState.ScaleX * 100.0) > 1e-6 ||
-                                   Math.Abs(wantY - _selState.ScaleY * 100.0) > 1e-6 ||
-                                   link != _selState.ScaleLink;
-                bool rotationChanged = Math.Abs(angle - _selState.AngleDeg) > 1e-6;
-
-                // Auto-lift selection if it's active but not floating and transform changes requested
-                if (_selState.Active && !_selState.Floating && (scaleChanged || rotationChanged))
-                {
+                if (!_selState.Floating)
                     LiftSelectionWithHistory();
-                }
 
-                // Only apply transforms if selection is now floating
+                // Still not floating: there was nothing to lift (no raster layer, or an empty region).
                 if (_selState.Floating)
                 {
-                    // Apply scale change
-                    if (scaleChanged)
-                    {
+                    // With the buffer, as a handle drag records it, though nothing here changes
+                    // the pixels: consecutive transforms of a kind fold into one undo step
+                    // (ICoalescingHistoryItem), a typed scale may fold into a handle drag's or
+                    // the other way round, and the folded item keeps the first one's "before"
+                    // and the last one's "after". If only some of them carried pixels, undo and
+                    // redo of the folded step would put a transform back on the wrong buffer.
+                    var before = _selState.CaptureTransformSnapshot(includeBuffer: true);
+
+                    if (scaling)
                         Selection_SetScale(wantX, wantY, link);
-                        SyncRegionFromMask();
-                        needsRedraw = true;
-                    }
-
-                    // Apply rotation angle change
-                    if (rotationChanged)
-                    {
+                    else
                         _selState.AngleDeg = angle;
-                        SyncRegionFromMask();
-                        needsRedraw = true;
-                    }
-                }
 
-                // These don't require floating - just store the mode
-                if (rotMode != _selState.RotMode)
-                {
-                    _selState.RotMode = rotMode;
-                    needsRedraw = true;
-                }
+                    SyncRegionFromMask();
 
-                if (_selState.ScaleFilter != scaleMode)
-                {
-                    _selState.ScaleFilter = scaleMode;
-                    needsRedraw = true;
-                }
-
-                // Redraw if any transform parameters changed
-                if (needsRedraw)
-                {
-                    InvalidateMainCanvas();
+                    step = new SelectionTransformItem(Document,
+                        scaling ? SelectionTransformItem.TransformKind.Scale : SelectionTransformItem.TransformKind.Rotate,
+                        before, _selState.CaptureTransformSnapshot(includeBuffer: true));
                 }
             }
             finally
@@ -1163,6 +1216,15 @@ namespace PixlPunkt.UI.CanvasHost
                 _selApplyFromTool = false;
             }
 
+            // A step of its own, so undo takes back what was typed and leaves the selection
+            // lifted, as it does for a handle. (Before 23 Dec 2026 a typed transform recorded
+            // nothing: undo went from the scaled selection straight back to before the lift.)
+            if (step is { HasChanges: true })
+                PushHistoryItem(step);
+
+            // The bar shows the selection as it now is: what was typed if it could be applied
+            // (rounded the way the selection rounds it), and the selection's own numbers if not.
+            _selState.NotifyToolState();
             InvalidateMainCanvas();
         }
 
@@ -1567,6 +1629,12 @@ namespace PixlPunkt.UI.CanvasHost
         /// </summary>
         private void NotifyCanvasInteracted()
         {
+            // Pressing a canvas makes it the one the Options bar's selection controls are about.
+            // A tab coming to the front claims the bar when it is bound; this covers a canvas in
+            // a torn-off window, which is pressed without ever being re-bound.
+            if (_toolState != null && _toolState.ClaimSelectionBar(this))
+                _selState?.NotifyToolState();
+
             CanvasInteracted?.Invoke();
         }
     }

@@ -6,13 +6,39 @@ using PixlPunkt.Core.Enums;
 
 namespace PixlPunkt.Core.Tools.Settings
 {
+    /// <summary>What the Options bar asked the canvas to do to the selection.</summary>
+    public enum SelectionTransformRequest
+    {
+        /// <summary>Scale to <see cref="SelectionToolSettings.ScalePercentX"/> / <see cref="SelectionToolSettings.ScalePercentY"/>.</summary>
+        Scale,
+        /// <summary>Rotate to <see cref="SelectionToolSettings.RotationAngleDeg"/>.</summary>
+        Rotation
+    }
+
     /// <summary>
     /// Settings shared by all selection tools (SelectRect, Wand, Lasso, PaintSelect).
     /// </summary>
     /// <remarks>
+    /// <para>
     /// This class represents shared selection state (scale, rotation, etc.) and is not
     /// directly selectable as a tool. Individual selection tools reference this for
     /// transform options. No shortcut is assigned since this is not a standalone tool.
+    /// </para>
+    /// <para>
+    /// The scale and rotation numbers are two things, and they travel by two roads.
+    /// <b>A display:</b> the canvas tells the bar what the selection is
+    /// (<see cref="ShowSelection"/>, <see cref="SetScale"/>, <see cref="SetRotationAngle"/>,
+    /// <see cref="SetPresence"/>). Those raise <c>Changed</c> so the bar redraws, and nothing else.
+    /// <b>A request:</b> the user typed a number in the bar (<see cref="SetScaleX"/>,
+    /// <see cref="SetScaleY"/>, <see cref="SetScaleLink"/>, <see cref="RequestRotationAngle"/>).
+    /// Those raise <see cref="TransformRequested"/> as well, and only that makes the canvas act.
+    /// </para>
+    /// <para>
+    /// Before 23 Dec 2026 there was one road: the canvas compared these numbers with the
+    /// selection whenever anything here changed and took any difference for typing. A number
+    /// left behind by the last selection was then applied to the next one, on any canvas, and
+    /// to a selection that an undo had just brought back.
+    /// </para>
     /// </remarks>
     public sealed class SelectionToolSettings : ToolSettingsBase
     {
@@ -96,6 +122,13 @@ namespace PixlPunkt.Core.Tools.Settings
         public event Action? CancelRequested;
 
         /// <summary>
+        /// Occurs when the user asks, in the Options bar, for the selection to be scaled or
+        /// rotated to the numbers now held here. Never raised by the canvas reporting what the
+        /// selection is: see the remarks on this class.
+        /// </summary>
+        public event Action<SelectionTransformRequest>? TransformRequested;
+
+        /// <summary>
         /// Occurs when horizontal flip is requested.
         /// </summary>
         public event Action<bool>? FlipHorizontalRequested;
@@ -143,7 +176,7 @@ namespace PixlPunkt.Core.Tools.Settings
             yield return new SeparatorOption(Order: baseOrder + 8);
 
             // Rotation angle and mode
-            yield return new NumberBoxOption("rotation", "Rotation:", -180, 180, _rotationAngleDeg, SetRotationAngle, Order: baseOrder + 9, Suffix: "°", Width: 70);
+            yield return new NumberBoxOption("rotation", "Rotation:", -180, 180, _rotationAngleDeg, RequestRotationAngle, Order: baseOrder + 9, Suffix: "°", Width: 70);
             yield return new DropdownOption("rotationMode", "", RotationModeNames, (int)_rotationMode, i => SetRotationMode((RotationMode)i), Order: baseOrder + 10, ShowLabel: false);
 
             yield return new SeparatorOption(Order: baseOrder + 11);
@@ -154,7 +187,8 @@ namespace PixlPunkt.Core.Tools.Settings
         }
 
         /// <summary>
-        /// Sets the X scale percentage. If linked, also updates Y.
+        /// The user typed an X scale in the bar. If linked, also updates Y.
+        /// A request: raises <see cref="TransformRequested"/> when the number changed.
         /// </summary>
         public void SetScaleX(double px)
         {
@@ -173,10 +207,12 @@ namespace PixlPunkt.Core.Tools.Settings
                 _scalePercentX = px;
             }
             RaiseChanged();
+            TransformRequested?.Invoke(SelectionTransformRequest.Scale);
         }
 
         /// <summary>
-        /// Sets the Y scale percentage. If linked, also updates X.
+        /// The user typed a Y scale in the bar. If linked, also updates X.
+        /// A request: raises <see cref="TransformRequested"/> when the number changed.
         /// </summary>
         public void SetScaleY(double py)
         {
@@ -195,11 +231,13 @@ namespace PixlPunkt.Core.Tools.Settings
                 _scalePercentY = py;
             }
             RaiseChanged();
+            TransformRequested?.Invoke(SelectionTransformRequest.Scale);
         }
 
         /// <summary>
-        /// Sets the scale link state.
-        /// When enabling link, syncs both to the higher of the two values.
+        /// The user toggled the scale link in the bar.
+        /// When enabling link, syncs both to the higher of the two values, and that is a
+        /// request for the new scale. Toggling it with the two already equal asks for nothing.
         /// </summary>
         public void SetScaleLink(bool link)
         {
@@ -207,18 +245,61 @@ namespace PixlPunkt.Core.Tools.Settings
             _scaleLink = link;
 
             // When enabling link, sync both to the higher value
+            bool rescaled = false;
             if (link && Math.Abs(_scalePercentX - _scalePercentY) > 1e-6)
             {
                 double higher = Math.Max(_scalePercentX, _scalePercentY);
                 _scalePercentX = higher;
                 _scalePercentY = higher;
+                rescaled = true;
             }
+            RaiseChanged();
+            if (rescaled) TransformRequested?.Invoke(SelectionTransformRequest.Scale);
+        }
+
+        /// <summary>
+        /// The user typed a rotation in the bar.
+        /// A request: raises <see cref="TransformRequested"/> when the number changed.
+        /// </summary>
+        public void RequestRotationAngle(double degrees)
+        {
+            if (Math.Abs(degrees - _rotationAngleDeg) < 1e-6) return;
+            _rotationAngleDeg = degrees;
+            RaiseChanged();
+            TransformRequested?.Invoke(SelectionTransformRequest.Rotation);
+        }
+
+        /// <summary>
+        /// The canvas reporting everything the bar shows about the selection, in one go and with
+        /// one <c>Changed</c>. A display: it never raises <see cref="TransformRequested"/>.
+        /// </summary>
+        /// <remarks>
+        /// One call and one event, because a listener that runs between "presence changed" and
+        /// "scale changed" sees the new selection with the old selection's numbers. The link is
+        /// the user's preference and is left as it is.
+        /// </remarks>
+        public void ShowSelection(bool active, bool floating, double px, double py, double angleDeg)
+        {
+            px = Math.Clamp(px, 1.0, 1600.0);
+            py = Math.Clamp(py, 1.0, 1600.0);
+            angleDeg = ForDisplay(angleDeg);
+
+            if (_active == active && _floating == floating &&
+                Math.Abs(px - _scalePercentX) < 1e-6 &&
+                Math.Abs(py - _scalePercentY) < 1e-6 &&
+                Math.Abs(angleDeg - _rotationAngleDeg) < 1e-6) return;
+
+            _active = active;
+            _floating = floating;
+            _scalePercentX = px;
+            _scalePercentY = py;
+            _rotationAngleDeg = angleDeg;
             RaiseChanged();
         }
 
         /// <summary>
         /// Sets the selection scale percentages and link state.
-        /// Called from canvas when handles change scale.
+        /// Called from canvas when handles change scale. A display, not a request.
         /// </summary>
         public void SetScale(double px, double py, bool link)
         {
@@ -246,13 +327,34 @@ namespace PixlPunkt.Core.Tools.Settings
         }
 
         /// <summary>
-        /// Sets the rotation angle in degrees.
+        /// Sets the rotation angle in degrees. Called from canvas as a handle is dragged.
+        /// A display, not a request: the bar's own number box calls <see cref="RequestRotationAngle"/>.
         /// </summary>
         public void SetRotationAngle(double degrees)
         {
+            degrees = ForDisplay(degrees);
             if (Math.Abs(degrees - _rotationAngleDeg) < 1e-6) return;
             _rotationAngleDeg = degrees;
             RaiseChanged();
+        }
+
+        /// <summary>
+        /// The angle as the bar shows it: the same turn, written within -180..180.
+        /// </summary>
+        /// <remarks>
+        /// A rotate handle can be dragged to any angle (190°, -270°), and the bar's box only
+        /// holds -180..180. Showing 190 as -170 is the same rotation. It used to be shown as 190,
+        /// the box cut it to 180, and the box's own change event sent 180 back to the canvas as
+        /// if typed, so a selection being turned by its handle stuck at 180° until the drag came
+        /// round to the other side.
+        /// </remarks>
+        public static double ForDisplay(double degrees)
+        {
+            if (double.IsNaN(degrees) || double.IsInfinity(degrees)) return 0.0;
+            double d = degrees % 360.0;
+            if (d > 180.0) d -= 360.0;
+            else if (d <= -180.0) d += 360.0;
+            return d;
         }
 
         /// <summary>

@@ -29,10 +29,10 @@ namespace PixlPunkt.UI.History
             var self = (HistoryPanel)d;
 
             if (e.OldValue is UnifiedHistoryStack oldH)
-                oldH.HistoryChanged -= self.Rebuild;
+                oldH.HistoryChanged -= self.RequestRebuild;
 
             if (e.NewValue is UnifiedHistoryStack newH)
-                newH.HistoryChanged += self.Rebuild;
+                newH.HistoryChanged += self.RequestRebuild;
 
             self.Rebuild();
         }
@@ -54,9 +54,38 @@ namespace PixlPunkt.UI.History
             Loaded += (_, __) => Rebuild();
         }
 
-        private void OnHostHistoryChanged()
+        private void OnHostHistoryChanged() => RequestRebuild();
+
+        private bool _rebuildQueued;
+
+        /// <summary>
+        /// Asks for the list to be rebuilt, once, after whatever is changing history has finished.
+        /// </summary>
+        /// <remarks>
+        /// The list is rebuilt whole, so how often matters. The stack's HistoryChanged used to
+        /// rebuild it on the spot, inside the push, so ending a stroke waited for the list; the
+        /// canvas's HistoryStateChanged then queued a second rebuild for the same change; and
+        /// clicking back through the list rebuilt it once for every step on the way, since each
+        /// step of a jump is an undo that raises HistoryChanged. Now any number of changes before
+        /// the dispatcher next runs cost one rebuild, and none of it happens inside the edit.
+        /// </remarks>
+        private void RequestRebuild()
         {
-            _ = DispatcherQueue.TryEnqueue(Rebuild);
+            if (_rebuildQueued) return;
+            _rebuildQueued = true;
+
+            bool queued = DispatcherQueue?.TryEnqueue(() =>
+            {
+                _rebuildQueued = false;
+                Rebuild();
+            }) ?? false;
+
+            if (!queued)
+            {
+                // No dispatcher to queue on (not in a window yet, or shutting down): do it now.
+                _rebuildQueued = false;
+                Rebuild();
+            }
         }
 
         public void Bind(CanvasViewHost? host)

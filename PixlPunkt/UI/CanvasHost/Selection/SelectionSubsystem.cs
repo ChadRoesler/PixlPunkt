@@ -299,13 +299,34 @@ namespace PixlPunkt.UI.CanvasHost.Selection
             AntsPhase = (AntsPhase + ANTS_SPEED * elapsed) % period;
         }
 
+        /// <summary>
+        /// Tells the Options bar what this selection is: present or not, floating or not, and
+        /// the scale and rotation of the transform in progress.
+        /// </summary>
+        /// <remarks>
+        /// One call, one change event (<see cref="Core.Tools.Settings.SelectionToolSettings.ShowSelection"/>).
+        /// It used to be four setters in a row, each raising its own event, so a listener ran
+        /// between "presence changed" and "scale changed" and saw the new selection beside the
+        /// old numbers. It also used to do nothing at all: <see cref="ToolState"/> was assigned
+        /// once, in the host's constructor, before the host had been given a tool state.
+        /// The scale filter and rotation mode are not reported: for those the bar is the
+        /// authority and the selection follows it.
+        /// </remarks>
         public void NotifyToolState()
         {
-            ToolState?.SetSelectionPresence(Active, Floating);
-            ToolState?.SetSelectionScale(ScaleX * 100.0, ScaleY * 100.0, ScaleLink);
-            ToolState?.SetSelectionScaleMode(ScaleFilter);
-            ToolState?.SetRotationAngle(AngleDeg);
+            // One bar, many canvases: only the canvas the bar is about reports to it (see
+            // ToolState.ClaimSelectionBar). A selection changing on a canvas in the background
+            // must not rewrite the numbers the user is looking at for the one in front.
+            if (ToolState == null) return;
+            if (BarOwner != null && !ToolState.OwnsSelectionBar(BarOwner)) return;
+            ToolState.ShowSelection(Active, Floating, ScaleX * 100.0, ScaleY * 100.0, AngleDeg);
         }
+
+        /// <summary>
+        /// The canvas this selection belongs to, as the token it claims the Options bar with.
+        /// Null (a subsystem on its own, as in tests) reports unconditionally.
+        /// </summary>
+        public object? BarOwner { get; set; }
 
         // ════════════════════════════════════════════════════════════════════
         // PIVOT GEOMETRY (single home; hit-testing, rendering and transforms all use these)

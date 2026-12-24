@@ -38,6 +38,21 @@ namespace PixlPunkt.Core.History
         private HistoryGroupItem? _openGroup;
         private int _groupDepth;
 
+        // Above zero while an item's Undo or Redo is running (see IsApplying).
+        private int _applying;
+
+        /// <summary>
+        /// True while an item is in the middle of being undone or redone.
+        /// </summary>
+        /// <remarks>
+        /// Items raise document events as they apply (a selection item finishes with
+        /// <c>RaiseSelectionChanged</c>), so listeners run inside the undo. Anything that would
+        /// change the document or push history in answer to such an event must not: the stack is
+        /// between two states and the change belongs to neither. <see cref="Push"/> refuses on
+        /// its own account; a listener that would also mutate the document checks this first.
+        /// </remarks>
+        public bool IsApplying => _applying > 0;
+
         /// <summary>
         /// The item that sat on top of the undo stack at the last save point, and the depth it
         /// sat at. Depth alone is not enough: undoing and then making a new edit returns the
@@ -247,6 +262,20 @@ namespace PixlPunkt.Core.History
         {
             if (item == null) return;
 
+            // A push in the middle of an undo or redo comes from a listener answering an event
+            // the item raised as it applied. Taking it would clear the redo stack, dispose what
+            // was on it, and leave the newcomer under the item that is still being moved across.
+            // Refused, and said out loud, because the sender has changed the document without
+            // history and that is a bug to find. (Before 23 Dec 2026 it was taken: undoing a
+            // commit whose selection the Options bar still held a scale for re-lifted it here.)
+            if (_applying > 0)
+            {
+                RecordStep("Refused", item);
+                LoggingService.Warning("History refused a push made during undo/redo: item={Item}", item.Description);
+                if (item is IDisposableHistoryItem refused) refused.Dispose();
+                return;
+            }
+
             // Skip empty pixel changes
             if (item is PixelChangeItem pci && pci.IsEmpty) return;
 
@@ -315,6 +344,7 @@ namespace PixlPunkt.Core.History
             // Before running it, so if the undo itself is what crashes it is still on the trail.
             RecordStep("Undo", item);
 
+            _applying++;
             try
             {
                 item.Undo();
@@ -324,6 +354,10 @@ namespace PixlPunkt.Core.History
                 // Put it back where it was so the timeline stays intact; the caller sees the error.
                 _undo.Push(item);
                 throw;
+            }
+            finally
+            {
+                _applying--;
             }
             _redo.Push(item);
             LoggingService.Info("History undo item={Item} undoCount={UndoCount} redoCount={RedoCount}", item.Description, _undo.Count, _redo.Count);
@@ -347,6 +381,7 @@ namespace PixlPunkt.Core.History
             // Before running it; see UndoInternal.
             RecordStep("Redo", item);
 
+            _applying++;
             try
             {
                 item.Redo();
@@ -355,6 +390,10 @@ namespace PixlPunkt.Core.History
             {
                 _redo.Push(item);
                 throw;
+            }
+            finally
+            {
+                _applying--;
             }
             _undo.Push(item);
             LoggingService.Info("History redo item={Item} undoCount={UndoCount} redoCount={RedoCount}", item.Description, _undo.Count, _redo.Count);

@@ -279,7 +279,8 @@ namespace PixlPunkt.UI.CanvasHost
                 GetBrushOffsets = () => _stroke?.GetCurrentBrushOffsets() ?? Array.Empty<(int, int)>()
             };
 
-            // Set tool state reference
+            // The subsystem's tool state is given to it in BindToolState. This runs from the
+            // constructor, when there is none yet; assigning it here assigned null for good.
             _selState.ToolState = _toolState;
         }
 
@@ -421,8 +422,8 @@ namespace PixlPunkt.UI.CanvasHost
                 _selState.HavePreview = false;
             }
             _selState.PreviewBuf = null;
+            // Presence, scale and rotation together, and only if the bar is about this canvas.
             _selState.NotifyToolState();
-            _toolState?.SetSelectionPresence(active, _selState.Floating);
             InvalidateMainCanvas();
         }
 
@@ -923,7 +924,9 @@ namespace PixlPunkt.UI.CanvasHost
                 if (_toolState?.ActiveToolId != ToolIds.Lasso || !(tool?.HasPreview ?? false))
                     _selState.HavePreview = false;
 
-                _toolState?.SetSelectionPresence(_selState.Active, false);
+                // The whole of it, not just "present": the bar's scale and rotation are this
+                // selection's from here on, whatever the last one left in them.
+                _selState.NotifyToolState();
 
                 // Push selection change to history
                 PushMarqueeSelectionHistory();

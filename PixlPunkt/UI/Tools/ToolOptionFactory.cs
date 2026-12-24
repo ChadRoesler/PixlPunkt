@@ -35,11 +35,18 @@ namespace PixlPunkt.UI.Tools
         /// <param name="option">The option descriptor.</param>
         /// <param name="onEditStart">Called when user begins editing (e.g., slider drag start).</param>
         /// <param name="onEditEnd">Called when user finishes editing (e.g., slider drag end).</param>
+        /// <param name="isSyncing">
+        /// Answers true while the caller is itself writing values into the controls to show a
+        /// change made elsewhere. A slider or number box raises ValueChanged for that write just
+        /// as it does for the user's, so without this the write comes back through
+        /// <c>OnChanged</c> as if typed; and when the control cut the value to fit its range, it
+        /// comes back as a different number. Left out, every change is treated as the user's.
+        /// </param>
         /// <returns>A UIElement representing the option, or null if unsupported.</returns>
-        public static UIElement? CreateControl(IToolOption option, Action? onEditStart = null, Action? onEditEnd = null) => option switch
+        public static UIElement? CreateControl(IToolOption option, Action? onEditStart = null, Action? onEditEnd = null, Func<bool>? isSyncing = null) => option switch
         {
-            SliderOption slider => CreateSlider(slider, onEditStart, onEditEnd),
-            NumberBoxOption numBox => CreateNumberBox(numBox, onEditStart, onEditEnd),
+            SliderOption slider => CreateSlider(slider, onEditStart, onEditEnd, isSyncing),
+            NumberBoxOption numBox => CreateNumberBox(numBox, onEditStart, onEditEnd, isSyncing),
             ToggleOption toggle => CreateToggle(toggle),
             IconToggleOption iconToggle => CreateIconToggle(iconToggle),
             ShapeOption shape => CreateShapeSelector(shape, onEditStart, onEditEnd),
@@ -66,7 +73,7 @@ namespace PixlPunkt.UI.Tools
         // SLIDER
         // ====================================================================
 
-        private static UIElement CreateSlider(SliderOption opt, Action? onEditStart, Action? onEditEnd)
+        private static UIElement CreateSlider(SliderOption opt, Action? onEditStart, Action? onEditEnd, Func<bool>? isSyncing = null)
         {
             var panel = new StackPanel
             {
@@ -113,6 +120,7 @@ namespace PixlPunkt.UI.Tools
             slider.ValueChanged += (s, e) =>
             {
                 if (suppress) return;
+                if (isSyncing?.Invoke() == true) return;   // the bar showing a value, not the user choosing one
                 suppress = true;
                 onEditStart?.Invoke();
                 opt.OnChanged(e.NewValue);
@@ -126,6 +134,7 @@ namespace PixlPunkt.UI.Tools
                 numberBox.ValueChanged += (s, e) =>
                 {
                     if (suppress || double.IsNaN(e.NewValue)) return;
+                    if (isSyncing?.Invoke() == true) return;
                     suppress = true;
                     onEditStart?.Invoke();
                     opt.OnChanged(e.NewValue);
@@ -148,7 +157,7 @@ namespace PixlPunkt.UI.Tools
         // NUMBER BOX (STANDALONE)
         // ====================================================================
 
-        private static UIElement CreateNumberBox(NumberBoxOption opt, Action? onEditStart, Action? onEditEnd)
+        private static UIElement CreateNumberBox(NumberBoxOption opt, Action? onEditStart, Action? onEditEnd, Func<bool>? isSyncing = null)
         {
             var panel = new StackPanel
             {
@@ -180,6 +189,7 @@ namespace PixlPunkt.UI.Tools
             numberBox.ValueChanged += (s, e) =>
             {
                 if (double.IsNaN(e.NewValue)) return;
+                if (isSyncing?.Invoke() == true) return;   // the bar showing a value, not the user typing one
                 onEditStart?.Invoke();
                 opt.OnChanged(e.NewValue);
                 onEditEnd?.Invoke();

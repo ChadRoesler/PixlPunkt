@@ -9149,6 +9149,13 @@
             Indicates the model was manually edited after generation and may no longer match source projections.
             </summary>
         </member>
+        <member name="P:PixlPunkt.Core.Document.VoxelModelDocumentState.HasManualEdits">
+            <summary>
+            True when this model holds work a rebuild from the tiles would not give back: voxels
+            created, deleted or moved by hand, or faces recoloured. A model like this is the
+            truth when the document is opened, and must not be regenerated without being asked.
+            </summary>
+        </member>
         <member name="P:PixlPunkt.Core.Document.VoxelModelDocumentState.LastGeneratedUtcTicks">
             <summary>
             Optional UTC timestamp of the last generation/import step.
@@ -12926,6 +12933,18 @@
             Memory management is provided via <see cref="T:PixlPunkt.Core.History.HistoryMemoryManager"/> which
             can automatically offload old history items to disk when memory limits are exceeded.
             </para>
+            </remarks>
+        </member>
+        <member name="P:PixlPunkt.Core.History.UnifiedHistoryStack.IsApplying">
+            <summary>
+            True while an item is in the middle of being undone or redone.
+            </summary>
+            <remarks>
+            Items raise document events as they apply (a selection item finishes with
+            <c>RaiseSelectionChanged</c>), so listeners run inside the undo. Anything that would
+            change the document or push history in answer to such an event must not: the stack is
+            between two states and the change belongs to neither. <see cref="M:PixlPunkt.Core.History.UnifiedHistoryStack.Push(PixlPunkt.Core.History.IHistoryItem)"/> refuses on
+            its own account; a listener that would also mutate the document checks this first.
             </remarks>
         </member>
         <member name="F:PixlPunkt.Core.History.UnifiedHistoryStack._savedItem">
@@ -25323,14 +25342,40 @@
             Sets whether the replacer ignores alpha when matching.
             </summary>
         </member>
+        <member name="T:PixlPunkt.Core.Tools.Settings.SelectionTransformRequest">
+            <summary>What the Options bar asked the canvas to do to the selection.</summary>
+        </member>
+        <member name="F:PixlPunkt.Core.Tools.Settings.SelectionTransformRequest.Scale">
+            <summary>Scale to <see cref="P:PixlPunkt.Core.Tools.Settings.SelectionToolSettings.ScalePercentX"/> / <see cref="P:PixlPunkt.Core.Tools.Settings.SelectionToolSettings.ScalePercentY"/>.</summary>
+        </member>
+        <member name="F:PixlPunkt.Core.Tools.Settings.SelectionTransformRequest.Rotation">
+            <summary>Rotate to <see cref="P:PixlPunkt.Core.Tools.Settings.SelectionToolSettings.RotationAngleDeg"/>.</summary>
+        </member>
         <member name="T:PixlPunkt.Core.Tools.Settings.SelectionToolSettings">
             <summary>
             Settings shared by all selection tools (SelectRect, Wand, Lasso, PaintSelect).
             </summary>
             <remarks>
+            <para>
             This class represents shared selection state (scale, rotation, etc.) and is not
             directly selectable as a tool. Individual selection tools reference this for
             transform options. No shortcut is assigned since this is not a standalone tool.
+            </para>
+            <para>
+            The scale and rotation numbers are two things, and they travel by two roads.
+            <b>A display:</b> the canvas tells the bar what the selection is
+            (<see cref="M:PixlPunkt.Core.Tools.Settings.SelectionToolSettings.ShowSelection(System.Boolean,System.Boolean,System.Double,System.Double,System.Double)"/>, <see cref="M:PixlPunkt.Core.Tools.Settings.SelectionToolSettings.SetScale(System.Double,System.Double,System.Boolean)"/>, <see cref="M:PixlPunkt.Core.Tools.Settings.SelectionToolSettings.SetRotationAngle(System.Double)"/>,
+            <see cref="M:PixlPunkt.Core.Tools.Settings.SelectionToolSettings.SetPresence(System.Boolean,System.Boolean)"/>). Those raise <c>Changed</c> so the bar redraws, and nothing else.
+            <b>A request:</b> the user typed a number in the bar (<see cref="M:PixlPunkt.Core.Tools.Settings.SelectionToolSettings.SetScaleX(System.Double)"/>,
+            <see cref="M:PixlPunkt.Core.Tools.Settings.SelectionToolSettings.SetScaleY(System.Double)"/>, <see cref="M:PixlPunkt.Core.Tools.Settings.SelectionToolSettings.SetScaleLink(System.Boolean)"/>, <see cref="M:PixlPunkt.Core.Tools.Settings.SelectionToolSettings.RequestRotationAngle(System.Double)"/>).
+            Those raise <see cref="E:PixlPunkt.Core.Tools.Settings.SelectionToolSettings.TransformRequested"/> as well, and only that makes the canvas act.
+            </para>
+            <para>
+            Before 23 Dec 2026 there was one road: the canvas compared these numbers with the
+            selection whenever anything here changed and took any difference for typing. A number
+            left behind by the last selection was then applied to the next one, on any canvas, and
+            to a selection that an undo had just brought back.
+            </para>
             </remarks>
         </member>
         <member name="P:PixlPunkt.Core.Tools.Settings.SelectionToolSettings.Icon">
@@ -25397,6 +25442,13 @@
             Occurs when selection cancel is requested.
             </summary>
         </member>
+        <member name="E:PixlPunkt.Core.Tools.Settings.SelectionToolSettings.TransformRequested">
+            <summary>
+            Occurs when the user asks, in the Options bar, for the selection to be scaled or
+            rotated to the numbers now held here. Never raised by the canvas reporting what the
+            selection is: see the remarks on this class.
+            </summary>
+        </member>
         <member name="E:PixlPunkt.Core.Tools.Settings.SelectionToolSettings.FlipHorizontalRequested">
             <summary>
             Occurs when horizontal flip is requested.
@@ -25419,24 +25471,44 @@
         </member>
         <member name="M:PixlPunkt.Core.Tools.Settings.SelectionToolSettings.SetScaleX(System.Double)">
             <summary>
-            Sets the X scale percentage. If linked, also updates Y.
+            The user typed an X scale in the bar. If linked, also updates Y.
+            A request: raises <see cref="E:PixlPunkt.Core.Tools.Settings.SelectionToolSettings.TransformRequested"/> when the number changed.
             </summary>
         </member>
         <member name="M:PixlPunkt.Core.Tools.Settings.SelectionToolSettings.SetScaleY(System.Double)">
             <summary>
-            Sets the Y scale percentage. If linked, also updates X.
+            The user typed a Y scale in the bar. If linked, also updates X.
+            A request: raises <see cref="E:PixlPunkt.Core.Tools.Settings.SelectionToolSettings.TransformRequested"/> when the number changed.
             </summary>
         </member>
         <member name="M:PixlPunkt.Core.Tools.Settings.SelectionToolSettings.SetScaleLink(System.Boolean)">
             <summary>
-            Sets the scale link state.
-            When enabling link, syncs both to the higher of the two values.
+            The user toggled the scale link in the bar.
+            When enabling link, syncs both to the higher of the two values, and that is a
+            request for the new scale. Toggling it with the two already equal asks for nothing.
             </summary>
+        </member>
+        <member name="M:PixlPunkt.Core.Tools.Settings.SelectionToolSettings.RequestRotationAngle(System.Double)">
+            <summary>
+            The user typed a rotation in the bar.
+            A request: raises <see cref="E:PixlPunkt.Core.Tools.Settings.SelectionToolSettings.TransformRequested"/> when the number changed.
+            </summary>
+        </member>
+        <member name="M:PixlPunkt.Core.Tools.Settings.SelectionToolSettings.ShowSelection(System.Boolean,System.Boolean,System.Double,System.Double,System.Double)">
+            <summary>
+            The canvas reporting everything the bar shows about the selection, in one go and with
+            one <c>Changed</c>. A display: it never raises <see cref="E:PixlPunkt.Core.Tools.Settings.SelectionToolSettings.TransformRequested"/>.
+            </summary>
+            <remarks>
+            One call and one event, because a listener that runs between "presence changed" and
+            "scale changed" sees the new selection with the old selection's numbers. The link is
+            the user's preference and is left as it is.
+            </remarks>
         </member>
         <member name="M:PixlPunkt.Core.Tools.Settings.SelectionToolSettings.SetScale(System.Double,System.Double,System.Boolean)">
             <summary>
             Sets the selection scale percentages and link state.
-            Called from canvas when handles change scale.
+            Called from canvas when handles change scale. A display, not a request.
             </summary>
         </member>
         <member name="M:PixlPunkt.Core.Tools.Settings.SelectionToolSettings.SetScaleMode(PixlPunkt.Core.Enums.ScaleMode)">
@@ -25446,8 +25518,21 @@
         </member>
         <member name="M:PixlPunkt.Core.Tools.Settings.SelectionToolSettings.SetRotationAngle(System.Double)">
             <summary>
-            Sets the rotation angle in degrees.
+            Sets the rotation angle in degrees. Called from canvas as a handle is dragged.
+            A display, not a request: the bar's own number box calls <see cref="M:PixlPunkt.Core.Tools.Settings.SelectionToolSettings.RequestRotationAngle(System.Double)"/>.
             </summary>
+        </member>
+        <member name="M:PixlPunkt.Core.Tools.Settings.SelectionToolSettings.ForDisplay(System.Double)">
+            <summary>
+            The angle as the bar shows it: the same turn, written within -180..180.
+            </summary>
+            <remarks>
+            A rotate handle can be dragged to any angle (190°, -270°), and the bar's box only
+            holds -180..180. Showing 190 as -170 is the same rotation. It used to be shown as 190,
+            the box cut it to 180, and the box's own change event sent 180 back to the canvas as
+            if typed, so a selection being turned by its handle stuck at 180° until the drag came
+            round to the other side.
+            </remarks>
         </member>
         <member name="M:PixlPunkt.Core.Tools.Settings.SelectionToolSettings.SetRotationMode(PixlPunkt.Core.Enums.RotationMode)">
             <summary>
@@ -27426,6 +27511,13 @@
             Occurs when selection cancel is requested.
             </summary>
         </member>
+        <member name="E:PixlPunkt.Core.Tools.ToolState.SelectionTransformRequested">
+            <summary>
+            Occurs when the user asks, in the Options bar, for the selection to be scaled or
+            rotated. The canvas acts on this and on nothing else: <see cref="E:PixlPunkt.Core.Tools.ToolState.OptionsChanged"/>
+            also fires when the canvas is only reporting what the selection is.
+            </summary>
+        </member>
         <member name="E:PixlPunkt.Core.Tools.ToolState.SelectionFlipHorizontalRequested">
             <summary>
             Occurs when selection flip horizontal is requested. Parameter is whether to use global axis.
@@ -27891,6 +27983,22 @@
         </member>
         <member name="M:PixlPunkt.Core.Tools.ToolState.SetSelectionPresence(System.Boolean,System.Boolean)">
             <summary>Sets selection presence.</summary>
+        </member>
+        <member name="M:PixlPunkt.Core.Tools.ToolState.ShowSelection(System.Boolean,System.Boolean,System.Double,System.Double,System.Double)">
+            <summary>The canvas reporting what the bar should show about the selection, with one change event. Never a request.</summary>
+        </member>
+        <member name="M:PixlPunkt.Core.Tools.ToolState.ClaimSelectionBar(System.Object)">
+            <summary>
+            Makes <paramref name="owner"/> the canvas the Options bar's selection controls are
+            about. Returns true when that is a change, so the new owner knows to report its selection.
+            </summary>
+        </member>
+        <member name="M:PixlPunkt.Core.Tools.ToolState.OwnsSelectionBar(System.Object)">
+            <summary>
+            Whether <paramref name="owner"/> may report to the bar's selection controls and
+            should answer them. True for the claimant, and for anyone while nobody holds a claim
+            (a lone canvas that never claimed, or a claimant that has since been closed).
+            </summary>
         </member>
         <member name="M:PixlPunkt.Core.Tools.ToolState.SetRotationAngle(System.Double)">
             <summary>Sets rotation angle.</summary>
@@ -32181,6 +32289,12 @@
             Vertical ruler render callback.
             </summary>
         </member>
+        <member name="P:PixlPunkt.UI.CanvasHost.CanvasViewHost.OwnsSelectionBar">
+            <summary>
+            True when the Options bar's selection controls are about this canvas: it is the one
+            in front, or the one last pressed. See <see cref="M:PixlPunkt.Core.Tools.ToolState.ClaimSelectionBar(System.Object)"/>.
+            </summary>
+        </member>
         <member name="M:PixlPunkt.UI.CanvasHost.CanvasViewHost.OnEffectiveToolChangedForPreview(System.String)">
             <summary>
             Handles effective tool changes (including temporary overrides).
@@ -32195,8 +32309,28 @@
         </member>
         <member name="M:PixlPunkt.UI.CanvasHost.CanvasViewHost.OnOptionsChanged">
             <summary>
-            Synchronizes tool options with the stroke engine and updates selection transform state.
+            Synchronizes tool options with the stroke engine, and takes the selection's modes
+            (scale filter, rotation mode, scale link) from the Options bar.
             </summary>
+            <remarks>
+            This no longer scales or rotates anything. It used to compare the bar's scale and
+            rotation with the selection on every option change and apply any difference, lifting
+            the selection to do it; but this event also fires when the canvas is only telling the
+            bar what the selection is, so a number left over from the last selection was applied
+            to the next one, and to one an undo had just brought back. Scale and rotation typed in
+            the bar now arrive in <see cref="M:PixlPunkt.UI.CanvasHost.CanvasViewHost.OnSelectionTransformRequested(PixlPunkt.Core.Tools.Settings.SelectionTransformRequest)"/> and nowhere else.
+            </remarks>
+        </member>
+        <member name="M:PixlPunkt.UI.CanvasHost.CanvasViewHost.OnSelectionTransformRequested(PixlPunkt.Core.Tools.Settings.SelectionTransformRequest)">
+            <summary>
+            The user typed a scale or a rotation into the Options bar: apply it to the selection,
+            lifting it first if it is only a marquee.
+            </summary>
+            <remarks>
+            Only what was asked for is applied. A rotation request does not touch the scale and
+            the other way round, so the half of the bar the user did not touch is never read back
+            as an instruction.
+            </remarks>
         </member>
         <member name="M:PixlPunkt.UI.CanvasHost.CanvasViewHost.OpenGradientFillCustomEditor">
             <summary>
@@ -32656,6 +32790,27 @@
             <summary>
             Clears the view's marquee state. Does not touch the document's floating selection:
             callers commit or cancel through <c>FloatingSelectionOps</c> first.
+            </summary>
+        </member>
+        <member name="M:PixlPunkt.UI.CanvasHost.Selection.SelectionSubsystem.NotifyToolState">
+            <summary>
+            Tells the Options bar what this selection is: present or not, floating or not, and
+            the scale and rotation of the transform in progress.
+            </summary>
+            <remarks>
+            One call, one change event (<see cref="M:PixlPunkt.Core.Tools.Settings.SelectionToolSettings.ShowSelection(System.Boolean,System.Boolean,System.Double,System.Double,System.Double)"/>).
+            It used to be four setters in a row, each raising its own event, so a listener ran
+            between "presence changed" and "scale changed" and saw the new selection beside the
+            old numbers. It also used to do nothing at all: <see cref="P:PixlPunkt.UI.CanvasHost.Selection.SelectionSubsystem.ToolState"/> was assigned
+            once, in the host's constructor, before the host had been given a tool state.
+            The scale filter and rotation mode are not reported: for those the bar is the
+            authority and the selection follows it.
+            </remarks>
+        </member>
+        <member name="P:PixlPunkt.UI.CanvasHost.Selection.SelectionSubsystem.BarOwner">
+            <summary>
+            The canvas this selection belongs to, as the token it claims the Options bar with.
+            Null (a subsystem on its own, as in tests) reports unconditionally.
             </summary>
         </member>
         <member name="T:PixlPunkt.UI.CanvasHost.Selection.SelectionTransformOps">
@@ -33542,6 +33697,40 @@
         <member name="M:PixlPunkt.UI.Controls.SectionCard.GetBindingConnector(System.Int32,System.Object)">
             <summary>
             GetBindingConnector(int connectionId, object target)
+            </summary>
+        </member>
+        <member name="T:PixlPunkt.UI.Controls.SidebarRowSplitter">
+            <summary>
+            The bar between two sections of the right sidebar (Preview, Palette, Tiles, Layers,
+            History): drag it and the section above grows as the one below shrinks.
+            </summary>
+            <remarks>
+            It only reports the drag. The sections share the sidebar's height by star weights, some
+            of them may be minimized or undocked, and the main window is what knows that, so the
+            window decides which two rows a drag moves (see <c>PixlPunktMainWindow.Panels.cs</c>).
+            <see cref="T:PixlPunkt.UI.Controls.CollapsibleSplitterHorizontal"/> is no use here: it owns one row with a pixel
+            height and collapses it on a click.
+            </remarks>
+        </member>
+        <member name="E:PixlPunkt.UI.Controls.SidebarRowSplitter.DragStarted">
+            <summary>The drag began (pointer down on the bar).</summary>
+        </member>
+        <member name="E:PixlPunkt.UI.Controls.SidebarRowSplitter.Dragged">
+            <summary>The pointer moved: how far down it now is from where it was pressed, in pixels (negative is up).</summary>
+        </member>
+        <member name="E:PixlPunkt.UI.Controls.SidebarRowSplitter.DragCompleted">
+            <summary>The drag ended, by release or by losing the pointer.</summary>
+        </member>
+        <member name="P:PixlPunkt.UI.Controls.SidebarRowSplitter.IsActive">
+            <summary>
+            False when there is nothing to resize against (no expanded section below): the bar is
+            then just the gap it has always been, with no grip and no resize cursor.
+            </summary>
+        </member>
+        <member name="M:PixlPunkt.UI.Controls.SidebarRowSplitter.PointerY(Microsoft.UI.Xaml.Input.PointerRoutedEventArgs)">
+            <summary>
+            Where the pointer is, measured in the parent: this bar moves as it is dragged, so its
+            own coordinates would chase themselves.
             </summary>
         </member>
         <member name="T:PixlPunkt.UI.Controls.WrapPanel">
@@ -35790,6 +35979,19 @@
             </summary>
             <param name="page">Page name (e.g., "Tools", "Shortcuts", "Tile-Animation").</param>
         </member>
+        <member name="M:PixlPunkt.UI.History.HistoryPanel.RequestRebuild">
+            <summary>
+            Asks for the list to be rebuilt, once, after whatever is changing history has finished.
+            </summary>
+            <remarks>
+            The list is rebuilt whole, so how often matters. The stack's HistoryChanged used to
+            rebuild it on the spot, inside the push, so ending a stroke waited for the list; the
+            canvas's HistoryStateChanged then queued a second rebuild for the same change; and
+            clicking back through the list rebuilt it once for every step on the way, since each
+            step of a jump is an undo that raises HistoryChanged. Now any number of changes before
+            the dispatcher next runs cost one rebuild, and none of it happens inside the edit.
+            </remarks>
+        </member>
         <member name="M:PixlPunkt.UI.History.HistoryPanel.InitializeComponent">
             <summary>
             InitializeComponent()
@@ -36097,7 +36299,7 @@
             <item>Gets the effect's <see cref="P:PixlPunkt.PluginSdk.Compositing.LayerEffectBase.EffectId"/></item>
             <item>Looks up the registration in <see cref="P:PixlPunkt.Core.Effects.EffectRegistry.Shared"/></item>
             <item>Calls <see cref="M:PixlPunkt.PluginSdk.Effects.IEffectRegistration.GetOptions(PixlPunkt.PluginSdk.Compositing.LayerEffectBase)"/> to get option descriptors</item>
-            <item>Uses <see cref="M:PixlPunkt.UI.Tools.ToolOptionFactory.CreateControl(PixlPunkt.PluginSdk.Settings.IToolOption,System.Action,System.Action)"/> for each option</item>
+            <item>Uses <see cref="M:PixlPunkt.UI.Tools.ToolOptionFactory.CreateControl(PixlPunkt.PluginSdk.Settings.IToolOption,System.Action,System.Action,System.Func{System.Boolean})"/> for each option</item>
             <item>Arranges controls in a vertical StackPanel</item>
             </list>
             <para><strong>Benefits:</strong></para>
@@ -37107,12 +37309,34 @@
             Helper to check if a panel is currently docked.
             </summary>
         </member>
+        <member name="F:PixlPunkt.UI.PixlPunktMainWindow._sidebarWeights">
+            <summary>
+            Each section's share of the sidebar while it is expanded, as a star weight. All 1 until
+            a bar is dragged; a drag turns them into the heights the sections then have, in pixels,
+            so they still scale together when the window is resized. Kept here, not on the rows,
+            because minimizing a section makes its row Auto and expanding it must bring its share back.
+            Not saved between sessions.
+            </summary>
+        </member>
+        <member name="M:PixlPunkt.UI.PixlPunktMainWindow.IsSidebarPanelExpanded(System.Int32)">
+            <summary>Docked in the sidebar and not minimized: the section has a body, and a share of the height.</summary>
+        </member>
+        <member name="M:PixlPunkt.UI.PixlPunktMainWindow.NextExpandedSidebarPanel(System.Int32)">
+            <summary>The first expanded section below <paramref name="i"/>, or -1.</summary>
+        </member>
         <member name="M:PixlPunkt.UI.PixlPunktMainWindow.UpdateSidebarRowHeights">
             <summary>
             Updates the sidebar row heights based on each panel's docked and minimized state.
-            Undocked panels get 0 height, minimized panels get Auto height, 
+            Undocked panels get 0 height, minimized panels get Auto height,
             expanded panels share the remaining space with star sizing.
             </summary>
+            <remarks>
+            History is sized like the other four. It used to get an Auto row whenever it was
+            docked, expanded or not, and an Auto row lets its content be any height: the list
+            inside had no limit, never scrolled, ran off the bottom of the window, and built a
+            row for every step in history instead of the dozen on screen, again on every change.
+            That was the lag with the panel open, and why it grew with the length of the session.
+            </remarks>
         </member>
         <member name="M:PixlPunkt.UI.PixlPunktMainWindow.OnPanelLayoutChanged">
             <summary>
@@ -38060,13 +38284,20 @@
             Used by <see cref="T:PixlPunkt.UI.Tools.ToolOptionsBar"/> to dynamically generate tool option UI.
             </summary>
         </member>
-        <member name="M:PixlPunkt.UI.Tools.ToolOptionFactory.CreateControl(PixlPunkt.PluginSdk.Settings.IToolOption,System.Action,System.Action)">
+        <member name="M:PixlPunkt.UI.Tools.ToolOptionFactory.CreateControl(PixlPunkt.PluginSdk.Settings.IToolOption,System.Action,System.Action,System.Func{System.Boolean})">
             <summary>
             Creates a WinUI control for the given tool option.
             </summary>
             <param name="option">The option descriptor.</param>
             <param name="onEditStart">Called when user begins editing (e.g., slider drag start).</param>
             <param name="onEditEnd">Called when user finishes editing (e.g., slider drag end).</param>
+            <param name="isSyncing">
+            Answers true while the caller is itself writing values into the controls to show a
+            change made elsewhere. A slider or number box raises ValueChanged for that write just
+            as it does for the user's, so without this the write comes back through
+            <c>OnChanged</c> as if typed; and when the control cut the value to fit its range, it
+            comes back as a different number. Left out, every change is treated as the user's.
+            </param>
             <returns>A UIElement representing the option, or null if unsupported.</returns>
         </member>
         <member name="M:PixlPunkt.UI.Tools.ToolOptionFactory.CreateShapeComboItem(PixlPunkt.PluginSdk.Imaging.BrushShape,FluentIcons.Common.Icon,System.String)">
@@ -38545,6 +38776,12 @@
             Fills the buffer with the clear color.
             </summary>
         </member>
+        <member name="M:PixlPunkt.UI.Voxel.VoxelWorkspaceControl.TryPickVoxelFaceAtHostPoint(Windows.Foundation.Point,PixlPunkt.Core.Voxel.VoxelVolume,PixlPunkt.UI.Voxel.VoxelWorkspaceControl.PickedVoxelFace@)">
+            <summary>
+            Picks against <paramref name="volume"/>, which need not be the one on screen: a create
+            or delete stroke picks against the model as it stood when the button went down.
+            </summary>
+        </member>
         <member name="M:PixlPunkt.UI.Voxel.VoxelWorkspaceControl.StartAnimationLoop">
             <summary>
             Starts a render loop that ticks until the camera animation completes.
@@ -38565,6 +38802,12 @@
             zoom behave like scaling a rendered image (PixZel-style) instead of re-quantizing
             geometry on each step.
             </summary>
+        </member>
+        <member name="F:PixlPunkt.UI.Voxel.VoxelWorkspaceControl._lastStrokeVoxel">
+            <summary>The voxel a select stroke last acted on, so holding still does not act again (a toggle would flicker).</summary>
+        </member>
+        <member name="M:PixlPunkt.UI.Voxel.VoxelWorkspaceControl.ShowSavedVoxelModel(PixlPunkt.Core.Voxel.VoxelVolume)">
+            <summary>Puts the document's saved model on screen without regenerating it.</summary>
         </member>
         <member name="M:PixlPunkt.UI.Voxel.VoxelWorkspaceControl.SyncLightingControlsFromDocument">
             <summary>

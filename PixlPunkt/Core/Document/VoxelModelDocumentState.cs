@@ -30,6 +30,13 @@ namespace PixlPunkt.Core.Document
         public bool DirtyFromSource { get; set; }
 
         /// <summary>
+        /// True when this model holds work a rebuild from the tiles would not give back: voxels
+        /// created, deleted or moved by hand, or faces recoloured. A model like this is the
+        /// truth when the document is opened, and must not be regenerated without being asked.
+        /// </summary>
+        public bool HasManualEdits => HasModel && IsStorageValid && DirtyFromSource;
+
+        /// <summary>
         /// Optional UTC timestamp of the last generation/import step.
         /// </summary>
         public long LastGeneratedUtcTicks { get; set; }

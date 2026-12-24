@@ -167,6 +167,20 @@ namespace PixlPunkt.UI.Voxel
         private bool _suppressEditEngineModelSync;
         private PointerDragMode _pointerDragMode = PointerDragMode.None;
         private PickedVoxelFace? _lastStrokePaintFace;
+
+        // ── one press, one stroke ──────────────────────────────────────────
+        // A create or delete stroke is aimed at the model AS IT STOOD WHEN THE BUTTON WENT DOWN.
+        // The tool is applied on the press and again on every pointer move while the button is
+        // held, and each time it used to pick against the model it had just changed: after a
+        // delete the ray found the voxel behind and deleted that too, and after a create it found
+        // the new voxel and built on top of it. One click took out a core sample or put up a
+        // tower, depending on how much the hand shook. Picking against this snapshot makes a
+        // stroke act on what the user could see when they pressed: a click is one voxel, a drag
+        // is one layer. Null between strokes.
+        private VoxelVolume? _voxelStrokeVolume;
+
+        /// <summary>The voxel a select stroke last acted on, so holding still does not act again (a toggle would flicker).</summary>
+        private Int3? _lastStrokeVoxel;
         private Vector2 _lightHandleHostDip = new(float.NaN, float.NaN);
         private float _lightDragCameraDepth;
         private Microsoft.UI.Dispatching.DispatcherQueueTimer? _lightingHistoryDebounceTimer;
@@ -395,18 +409,35 @@ namespace PixlPunkt.UI.Voxel
             UpdatePixelPreviewAaStrengthLabel();
             UpdateVoxelSelectionStatusText();
 
-            if (_document.VoxelPreviewState.HasState)
+            // A model that has been edited by hand is shown as it was saved. This used to rebuild
+            // from the tiles whenever the document had any voxel pane state, which is every
+            // document the pane has been used in, and a rebuild replaces the model: voxels added
+            // or deleted by hand were written to the file by Save and thrown away by Open.
+            if (_document.VoxelModel.HasManualEdits &&
+                _document.VoxelModel.TryCreateVoxelVolume(out var editedVolume) && editedVolume != null)
+            {
+                ShowSavedVoxelModel(editedVolume);
+                RefreshBackdropProjectionImagesFromUi();   // the cage walls still come from the tiles
+                RenderViewport();
+            }
+            else if (_document.VoxelPreviewState.HasState)
                 BuildAndRender();
             else if (_document.VoxelModel.TryCreateVoxelVolume(out var modelVolume) && modelVolume != null)
             {
-                _lastVolume = modelVolume;
-                RefreshOccupiedBoundsCache();
-                _camera.ConfigureForVolume(modelVolume.Size);
-                SetExportButtonsEnabled(modelVolume.OccupiedCount > 0);
+                ShowSavedVoxelModel(modelVolume);
                 RenderViewport();
             }
             else
                 RenderViewport();
+        }
+
+        /// <summary>Puts the document's saved model on screen without regenerating it.</summary>
+        private void ShowSavedVoxelModel(VoxelVolume volume)
+        {
+            _lastVolume = volume;
+            RefreshOccupiedBoundsCache();
+            _camera.ConfigureForVolume(volume.Size);
+            SetExportButtonsEnabled(volume.OccupiedCount > 0);
         }
 
         private void WireEditEngine()

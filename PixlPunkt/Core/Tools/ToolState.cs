@@ -380,6 +380,13 @@ namespace PixlPunkt.Core.Tools
         public event Action? SelectionCancelRequested;
 
         /// <summary>
+        /// Occurs when the user asks, in the Options bar, for the selection to be scaled or
+        /// rotated. The canvas acts on this and on nothing else: <see cref="OptionsChanged"/>
+        /// also fires when the canvas is only reporting what the selection is.
+        /// </summary>
+        public event Action<SelectionTransformRequest>? SelectionTransformRequested;
+
+        /// <summary>
         /// Occurs when selection flip horizontal is requested. Parameter is whether to use global axis.
         /// </summary>
         public event Action<bool>? SelectionFlipHorizontalRequested;
@@ -661,6 +668,7 @@ namespace PixlPunkt.Core.Tools
             // Wire selection commit/cancel events
             Selection.CommitRequested += () => SelectionCommitRequested?.Invoke();
             Selection.CancelRequested += () => SelectionCancelRequested?.Invoke();
+            Selection.TransformRequested += what => SelectionTransformRequested?.Invoke(what);
             Selection.FlipHorizontalRequested += useGlobal => SelectionFlipHorizontalRequested?.Invoke(useGlobal);
             Selection.FlipVerticalRequested += useGlobal => SelectionFlipVerticalRequested?.Invoke(useGlobal);
         }
@@ -1152,6 +1160,40 @@ namespace PixlPunkt.Core.Tools
         public void SetSelectionScaleMode(ScaleMode mode) => Selection.SetScaleMode(mode);
         /// <summary>Sets selection presence.</summary>
         public void SetSelectionPresence(bool active, bool floating) => Selection.SetPresence(active, floating);
+        /// <summary>The canvas reporting what the bar should show about the selection, with one change event. Never a request.</summary>
+        public void ShowSelection(bool active, bool floating, double scalePercentX, double scalePercentY, double angleDeg) =>
+            Selection.ShowSelection(active, floating, scalePercentX, scalePercentY, angleDeg);
+
+        // ── whose selection the Options bar is about ───────────────────────
+        // There is one tool state and one Options bar for every open canvas, tabs and torn-off
+        // windows alike, and every one of them listens to it. The bar's selection numbers and
+        // its Commit, Cancel and Flip buttons can only be about one selection at a time: the
+        // canvas the user is working in. That canvas claims the bar (when it comes to the front,
+        // and when it is pressed), reports to it, and answers it; the others stand aside.
+        // Before 23 Dec 2026 nobody owned it: typing a scale applied to every canvas with a live
+        // selection, and Commit committed every floating selection in the app.
+        private WeakReference<object>? _selectionBarOwner;
+
+        /// <summary>
+        /// Makes <paramref name="owner"/> the canvas the Options bar's selection controls are
+        /// about. Returns true when that is a change, so the new owner knows to report its selection.
+        /// </summary>
+        public bool ClaimSelectionBar(object owner)
+        {
+            ArgumentNullException.ThrowIfNull(owner);
+            if (_selectionBarOwner != null && _selectionBarOwner.TryGetTarget(out var current) && ReferenceEquals(current, owner))
+                return false;
+            _selectionBarOwner = new WeakReference<object>(owner);
+            return true;
+        }
+
+        /// <summary>
+        /// Whether <paramref name="owner"/> may report to the bar's selection controls and
+        /// should answer them. True for the claimant, and for anyone while nobody holds a claim
+        /// (a lone canvas that never claimed, or a claimant that has since been closed).
+        /// </summary>
+        public bool OwnsSelectionBar(object owner) =>
+            _selectionBarOwner == null || !_selectionBarOwner.TryGetTarget(out var current) || ReferenceEquals(current, owner);
         /// <summary>Sets rotation angle.</summary>
         public void SetRotationAngle(double degrees) => Selection.SetRotationAngle(degrees);
         /// <summary>Sets rotation mode.</summary>
