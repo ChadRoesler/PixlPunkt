@@ -852,10 +852,13 @@ namespace PixlPunkt.Core.Voxel
                     buffer, width, height,
                     farZPositive ? options.BackdropFrontProjection : options.BackdropBackProjection,
                     center: new Vector3(0f, 0f, farZPositive ? (cageHalf - panelInset) : (-cageHalf + panelInset)),
-                    axisU: farZPositive ? Vector3.UnitX : -Vector3.UnitX,
+                    // The front tile's first column belongs at +X, where OrthoVoxelBuilder puts it in
+                    // the model; the back tile's first column at -X. (The front one used to sit at
+                    // -X too, which mirrored it against the model in front of it.)
+                    axisU: Vector3.UnitX,
                     axisV: Vector3.UnitY,
                     halfExtent: panelHalf,
-                    flipU: !farZPositive,
+                    flipU: farZPositive,
                     flipV: false,
                     pose, basis, frCenterX, frCenterY, frWidth, frHeight, viewportW, viewportH);
 

@@ -61,11 +61,36 @@ namespace PixlPunkt.UI
             miVoxel.Click += (_, __) => GetDocumentWorkspaceHost(tab)?.ToggleVoxelPane();
             var miVoxelPopOut = new MenuFlyoutItem { Text = "Pop Out Voxel Workspace" };
             miVoxelPopOut.Click += (_, __) => GetDocumentWorkspaceHost(tab)?.PopOutVoxelPane(this);
+            // The canvas half of the tab, the mirror of the two voxel entries: collapse it so the
+            // voxel workspace has the whole tab, or pull it out into its own window. Both need the
+            // voxel workspace open, so they say what state they are in when the menu opens.
+            var miCanvasCollapse = new MenuFlyoutItem { Text = "Collapse Canvas (Voxel Only)" };
+            miCanvasCollapse.Click += (_, __) => GetDocumentWorkspaceHost(tab)?.ToggleCanvasPaneCollapsed();
+            var miCanvasPopOut = new MenuFlyoutItem { Text = "Pop Out Canvas" };
+            miCanvasPopOut.Click += (_, __) =>
+            {
+                var ws = GetDocumentWorkspaceHost(tab);
+                if (ws == null) return;
+                if (ws.IsCanvasPanePoppedOut) ws.DockCanvasPane();
+                else ws.PopOutCanvasPane(this);
+            };
+            flyout.Opening += (_, __) =>
+            {
+                var ws = GetDocumentWorkspaceHost(tab);
+                bool voxelOpen = ws?.IsVoxelPaneVisible == true;
+                bool canvasOut = ws?.IsCanvasPanePoppedOut == true;
+                miCanvasCollapse.IsEnabled = voxelOpen && !canvasOut;
+                miCanvasCollapse.Text = ws?.IsCanvasPaneCollapsed == true ? "Show Canvas Again" : "Collapse Canvas (Voxel Only)";
+                miCanvasPopOut.Text = canvasOut ? "Dock Canvas Back" : "Pop Out Canvas";
+            };
             flyout.Items.Add(miDetach);
             flyout.Items.Add(miDuplicate);
             flyout.Items.Add(new MenuFlyoutSeparator());
             flyout.Items.Add(miVoxel);
             flyout.Items.Add(miVoxelPopOut);
+            flyout.Items.Add(new MenuFlyoutSeparator());
+            flyout.Items.Add(miCanvasCollapse);
+            flyout.Items.Add(miCanvasPopOut);
             tab.ContextFlyout = flyout;
             return tab;
         }
@@ -108,7 +133,14 @@ namespace PixlPunkt.UI
         // DOCUMENT WINDOW MANAGEMENT
         //////////////////////////////////////////////////////////////////
 
-        private void OpenDocInWindow(CanvasDocument doc)
+        /// <summary>Opens a document in a window of its own, or brings its window forward.</summary>
+        /// <param name="doc">The document to show.</param>
+        /// <param name="wholeWorkspace">
+        /// True when the document's tab is being moved into the window, so the window gets
+        /// everything the tab had (the voxel workspace too). False for a second view of a
+        /// document that keeps its tab: the canvas alone.
+        /// </param>
+        private void OpenDocInWindow(CanvasDocument doc, bool wholeWorkspace = false)
         {
             if (_docWindows.TryGetValue(doc, out var existing))
             {
@@ -116,7 +148,7 @@ namespace PixlPunkt.UI
                 return;
             }
 
-            var win = new DocumentWindow(doc, _palette, _toolState);
+            var win = new DocumentWindow(doc, _palette, _toolState, wholeWorkspace);
             // Apply current forced/system stripe theme to detached document window host
             try
             {
@@ -141,8 +173,15 @@ namespace PixlPunkt.UI
 
         private void DetachTabToWindow(TabViewItem tab, CanvasDocument doc)
         {
+            // The tab is about to go, and the window that replaces it has a canvas of its own.
+            // Anything this tab had out in a window comes home first, or it is left open and
+            // belonging to nothing.
+            var leaving = GetDocumentWorkspaceHost(tab);
+            leaving?.DockCanvasPane();
+            leaving?.DockVoxelPane();
+
             DocsTab.TabItems.Remove(tab);
-            OpenDocInWindow(doc);
+            OpenDocInWindow(doc, wholeWorkspace: true);
             if (DocsTab.TabItems.Count == 0)
             {
                 LayersPanel.Bind(null);
@@ -519,6 +558,7 @@ namespace PixlPunkt.UI
             _workspace.Close(doc);
 
             GetDocumentWorkspaceHost(tab)?.DockVoxelPane();   // closes a popped-out voxel window
+            GetDocumentWorkspaceHost(tab)?.DockCanvasPane();  // and a pulled-out canvas window
             // Clean up auto-save tracking for session state
             OnDocumentClosed(doc);
 

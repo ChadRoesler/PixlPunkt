@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UserControl
+    x:Class="PixlPunkt.UI.Controls.WorkspacePaneSplitter"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:ic="using:FluentIcons.WinUI"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    mc:Ignorable="d"
+    HorizontalAlignment="Stretch"
+    VerticalAlignment="Stretch">
+
+    <!-- The same bar and the same pill as CollapsibleSplitter, twice: one chevron each way.
+         Each pill is a direct child of the Grid with its own Width, exactly as the single pill
+         is there. That is what makes the 12px pill sit centred over a 6px bar; in a StackPanel
+         it was laid out from the left edge and only its left half showed. -->
+    <Grid Background="{ThemeResource ApplicationPageBackgroundThemeBrush}"
+          HorizontalAlignment="Stretch"
+          VerticalAlignment="Stretch">
+        <Rectangle Fill="{ThemeResource LayerFillColorDefaultBrush}"
+                   HorizontalAlignment="Stretch"
+                   VerticalAlignment="Stretch"/>
+
+        <!-- Points left. With both panes showing: collapse the LEFT pane. -->
+        <Border x:Name="LeftPill"
+                Width="12"
+                Height="48"
+                Padding="0"
+                Margin="0,0,0,54"
+                HorizontalAlignment="Center"
+                VerticalAlignment="Center"
+                Background="{ThemeResource ControlFillColorSecondaryBrush}"
+                BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}"
+                BorderThickness="1"
+                CornerRadius="4">
+            <ic:FluentIcon Icon="ChevronLeft"
+                           FontSize="10"
+                           HorizontalAlignment="Center"
+                           VerticalAlignment="Center"
+                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+        </Border>
+
+        <!-- Points right. With both panes showing: collapse the RIGHT pane. -->
+        <Border x:Name="RightPill"
+                Width="12"
+                Height="48"
+                Padding="0"
+                Margin="0,54,0,0"
+                HorizontalAlignment="Center"
+                VerticalAlignment="Center"
+                Background="{ThemeResource ControlFillColorSecondaryBrush}"
+                BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}"
+                BorderThickness="1"
+                CornerRadius="4">
+            <ic:FluentIcon Icon="ChevronRight"
+                           FontSize="10"
+                           HorizontalAlignment="Center"
+                           VerticalAlignment="Center"
+                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+        </Border>
+    </Grid>
+</UserControl>

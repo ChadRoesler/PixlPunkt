@@ -417,6 +417,7 @@ namespace PixlPunkt.UI
 
             // Close all child windows (detached document windows, settings, color picker, etc.)
             PixlPunkt.UI.Voxel.VoxelPaneWindow.CloseAll();
+            PixlPunkt.UI.CanvasArea.CanvasPaneWindow.CloseAll();
             CloseAllChildWindows();
 
             // Exit the application completely

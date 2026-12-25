@@ -128,5 +128,21 @@ namespace PixlPunkt.Core.Voxel
             Rgba[i + 2] = c.B;
             Rgba[i + 3] = c.A;
         }
+
+        /// <summary>
+        /// A copy with the columns in the opposite order: the same picture seen from the other side.
+        /// </summary>
+        public ImageData MirroredLeftToRight()
+        {
+            var copy = new byte[Rgba.Length];
+            int stride = Width * 4;
+            for (int row = 0; row < Height; row++)
+            {
+                int line = row * stride;
+                for (int col = 0; col < Width; col++)
+                    System.Buffer.BlockCopy(Rgba, line + col * 4, copy, line + (Width - 1 - col) * 4, 4);
+            }
+            return new ImageData(Width, Height, copy);
+        }
     }
 }

@@ -12,18 +12,48 @@ namespace PixlPunkt.UI.CanvasArea
     {
         public CanvasViewHost Host { get; }
 
+        /// <summary>
+        /// The whole document workspace (canvas, voxel workspace, glyph pane), when this window
+        /// was given the document to itself; null when it shows the canvas alone.
+        /// </summary>
+        public DocumentWorkspaceHost? Workspace { get; }
+
         private readonly PaletteService _palette;
         private readonly ToolState _toolState;
 
-        public DocumentWindow(CanvasDocument doc, PaletteService palette, ToolState toolState)
+        /// <param name="doc">The document this window shows.</param>
+        /// <param name="palette">The app's palette, shared with the main window.</param>
+        /// <param name="toolState">The app's tool state, shared with the main window.</param>
+        /// <param name="wholeWorkspace">
+        /// True when the document's tab has been moved out into this window ("Open in New
+        /// Window"): the window then holds everything the tab held, the voxel workspace
+        /// included. It used to hold a bare canvas whatever the document was, so a volumetric
+        /// document lost its voxel half the moment its tab was popped out. False for a second
+        /// view of a document that still has its tab ("Duplicate in New Window"): that stays the
+        /// canvas alone, because two voxel workspaces on one model do not keep each other's
+        /// picture up to date.
+        /// </param>
+        public DocumentWindow(CanvasDocument doc, PaletteService palette, ToolState toolState, bool wholeWorkspace = false)
         {
             InitializeComponent();
             _palette = palette;
             _toolState = toolState;
             WindowHost.ApplyChrome(this, resizable: true, alwaysOnTop: false, title: doc.Name ?? "New Canvas", owner: App.PixlPunktMainWindow);
 
-            Host = new CanvasViewHost(doc);
-            HostPlaceholder.Child = Host;
+            if (wholeWorkspace)
+            {
+                Workspace = new DocumentWorkspaceHost(doc, palette);
+                Host = Workspace.CanvasHost;
+                HostPlaceholder.Child = Workspace;
+                // Anything this workspace later pulls out into a window of its own goes when this one does.
+                Closed += (_, __) => { Workspace.DockCanvasPane(); Workspace.DockVoxelPane(); };
+            }
+            else
+            {
+                Host = new CanvasViewHost(doc);
+                HostPlaceholder.Child = Host;
+            }
+            VoxelMenu.Visibility = Workspace != null ? Visibility.Visible : Visibility.Collapsed;
 
 
             Host.BindToolState(_toolState, _palette);
@@ -120,6 +150,19 @@ namespace PixlPunkt.UI.CanvasArea
         private void View_TogglePixelGrid_Click(object sender, RoutedEventArgs e) => Host.TogglePixelGrid();
 
         private void View_ToggleTileGrid_Click(object sender, RoutedEventArgs e) => Host.ToggleTileGrid();
+
+        // The voxel half, for a window that has the whole workspace. The main window offers
+        // these on the tab's menu; a window has no tab to right-click.
+        private void Voxel_Toggle_Click(object sender, RoutedEventArgs e) => Workspace?.ToggleVoxelPane();
+
+        private void Voxel_CollapseCanvas_Click(object sender, RoutedEventArgs e) => Workspace?.ToggleCanvasPaneCollapsed();
+
+        private void Voxel_PopOut_Click(object sender, RoutedEventArgs e)
+        {
+            if (Workspace == null) return;
+            if (Workspace.IsVoxelPanePoppedOut) Workspace.DockVoxelPane();
+            else Workspace.PopOutVoxelPane(this);
+        }
 
         private void AddAccelerators()
         {

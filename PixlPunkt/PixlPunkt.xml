@@ -28858,6 +28858,38 @@
             getting the corresponding pixel coordinate for editing operations.
             </remarks>
         </member>
+        <member name="T:PixlPunkt.Core.Voxel.BackdropWalls">
+            <summary>
+            The six pictures the cage walls show behind a voxel model, worked out from the tiles the
+            model is built from.
+            </summary>
+            <remarks>
+            A model built from a front, a side and a top tile carries those same pictures on its far
+            faces, and from over there they read the other way round. So a far wall (back, right,
+            bottom) with no tile of its own shows the near tile MIRRORED, which is what the model in
+            front of it shows. A far wall with its own six-face tile shows that tile untouched: it was
+            drawn as that side looks.
+            </remarks>
+        </member>
+        <member name="M:PixlPunkt.Core.Voxel.BackdropWalls.#ctor(PixlPunkt.Core.Voxel.ImageData,PixlPunkt.Core.Voxel.ImageData,PixlPunkt.Core.Voxel.ImageData,PixlPunkt.Core.Voxel.ImageData,PixlPunkt.Core.Voxel.ImageData,PixlPunkt.Core.Voxel.ImageData)">
+            <summary>
+            The six pictures the cage walls show behind a voxel model, worked out from the tiles the
+            model is built from.
+            </summary>
+            <remarks>
+            A model built from a front, a side and a top tile carries those same pictures on its far
+            faces, and from over there they read the other way round. So a far wall (back, right,
+            bottom) with no tile of its own shows the near tile MIRRORED, which is what the model in
+            front of it shows. A far wall with its own six-face tile shows that tile untouched: it was
+            drawn as that side looks.
+            </remarks>
+        </member>
+        <member name="M:PixlPunkt.Core.Voxel.BackdropWalls.From(PixlPunkt.Core.Voxel.ImageData,PixlPunkt.Core.Voxel.ImageData,PixlPunkt.Core.Voxel.ImageData,PixlPunkt.Core.Voxel.ImageData,PixlPunkt.Core.Voxel.ImageData,PixlPunkt.Core.Voxel.ImageData)">
+            <summary>
+            Works out the six wall pictures. <paramref name="back"/>, <paramref name="right"/> and
+            <paramref name="bottom"/> are the six-face tiles; leave them null in three-face mode.
+            </summary>
+        </member>
         <member name="T:PixlPunkt.Core.Voxel.ColoredQuad">
             <summary>
             A flat-colored quad in 3D space, representing one visible face of a voxel.
@@ -29143,6 +29175,11 @@
             <param name="col">Column (X coordinate, 0-based).</param>
             <param name="row">Row (Y coordinate, 0-based).</param>
             <param name="c">RGBA color to write.</param>
+        </member>
+        <member name="M:PixlPunkt.Core.Voxel.ImageData.MirroredLeftToRight">
+            <summary>
+            A copy with the columns in the opposite order: the same picture seen from the other side.
+            </summary>
         </member>
         <member name="T:PixlPunkt.Core.Voxel.OrbitCamera">
             <summary>
@@ -30804,6 +30841,64 @@
             Template for glyph set items.
             </summary>
         </member>
+        <member name="T:PixlPunkt.UI.CanvasArea.CanvasPaneWindow">
+            <summary>
+            A floating window that holds a document tab's pixel canvas after it has been pulled out
+            of the tab, leaving the voxel workspace the tab to itself. The mirror of
+            <see cref="T:PixlPunkt.UI.Voxel.VoxelPaneWindow"/>: the <see cref="T:PixlPunkt.UI.CanvasHost.CanvasViewHost"/> instance is moved,
+            not copied, so its zoom, selection and history are exactly as they were, and the main
+            window's panels and tools go on working on it. Closing the window hands it back.
+            </summary>
+            <remarks>
+            Not <see cref="T:PixlPunkt.UI.CanvasArea.DocumentWindow"/>: that one takes a whole document out of the tab strip and
+            gives it a canvas host of its own. This takes half a tab out and leaves the other half.
+            </remarks>
+        </member>
+        <member name="M:PixlPunkt.UI.CanvasArea.CanvasPaneWindow.AddAccelerators">
+            <summary>
+            Undo and redo, which in the tab come from the main window's accelerators and would not
+            reach a canvas sitting in a window of its own. The same three
+            <see cref="T:PixlPunkt.UI.CanvasArea.DocumentWindow"/> gives a detached document.
+            </summary>
+        </member>
+        <member name="M:PixlPunkt.UI.CanvasArea.CanvasPaneWindow.CloseAll">
+            <summary>Closes every pulled-out canvas window (app exit).</summary>
+        </member>
+        <member name="M:PixlPunkt.UI.CanvasArea.CanvasPaneWindow.InitializeComponent">
+            <summary>
+            InitializeComponent()
+            </summary>
+        </member>
+        <member name="M:PixlPunkt.UI.CanvasArea.CanvasPaneWindow.Connect(System.Int32,System.Object)">
+            <summary>
+            Connect()
+            </summary>
+        </member>
+        <member name="M:PixlPunkt.UI.CanvasArea.CanvasPaneWindow.GetBindingConnector(System.Int32,System.Object)">
+            <summary>
+            GetBindingConnector(int connectionId, object target)
+            </summary>
+        </member>
+        <member name="P:PixlPunkt.UI.CanvasArea.DocumentWindow.Workspace">
+            <summary>
+            The whole document workspace (canvas, voxel workspace, glyph pane), when this window
+            was given the document to itself; null when it shows the canvas alone.
+            </summary>
+        </member>
+        <member name="M:PixlPunkt.UI.CanvasArea.DocumentWindow.#ctor(PixlPunkt.Core.Document.CanvasDocument,PixlPunkt.Core.Palette.PaletteService,PixlPunkt.Core.Tools.ToolState,System.Boolean)">
+            <param name="doc">The document this window shows.</param>
+            <param name="palette">The app's palette, shared with the main window.</param>
+            <param name="toolState">The app's tool state, shared with the main window.</param>
+            <param name="wholeWorkspace">
+            True when the document's tab has been moved out into this window ("Open in New
+            Window"): the window then holds everything the tab held, the voxel workspace
+            included. It used to hold a bare canvas whatever the document was, so a volumetric
+            document lost its voxel half the moment its tab was popped out. False for a second
+            view of a document that still has its tab ("Duplicate in New Window"): that stays the
+            canvas alone, because two voxel workspaces on one model do not keep each other's
+            picture up to date.
+            </param>
+        </member>
         <member name="M:PixlPunkt.UI.CanvasArea.DocumentWindow.InitializeComponent">
             <summary>
             InitializeComponent()
@@ -30824,6 +30919,13 @@
             In-tab document workspace host that contains the 2D canvas and optional voxel workspace pane.
             </summary>
         </member>
+        <member name="T:PixlPunkt.UI.CanvasArea.DocumentWorkspaceHost.PaneLayout">
+            <summary>
+            With the canvas and the voxel workspace both in the tab: which of them it shows.
+            Either can be collapsed to give the other the whole tab (24 Dec 2026; until then only
+            the voxel workspace could be put away). Not saved with the document: a file opens split.
+            </summary>
+        </member>
         <member name="M:PixlPunkt.UI.CanvasArea.DocumentWorkspaceHost.SetupGlyphPane">
             <summary>
             Puts the glyph list beside the canvas for a font document. It belongs here rather than in
@@ -30839,6 +30941,32 @@
         </member>
         <member name="M:PixlPunkt.UI.CanvasArea.DocumentWorkspaceHost.ToggleGlyphPane">
             <summary>Opens the glyph pane if it is closed, closes it if it is open.</summary>
+        </member>
+        <member name="P:PixlPunkt.UI.CanvasArea.DocumentWorkspaceHost.IsSplitShowing">
+            <summary>True when the canvas and the voxel workspace are both in the tab and both showing.</summary>
+        </member>
+        <member name="P:PixlPunkt.UI.CanvasArea.DocumentWorkspaceHost.IsCanvasPaneCollapsed">
+            <summary>The canvas is collapsed and the voxel workspace has the whole tab.</summary>
+        </member>
+        <member name="M:PixlPunkt.UI.CanvasArea.DocumentWorkspaceHost.SetCanvasPaneCollapsed(System.Boolean)">
+            <summary>
+            Collapses the canvas so the voxel workspace takes the whole tab, or brings it back.
+            Needs the voxel workspace open in the tab: with nothing beside it there is nothing to
+            give the space to, and the canvas stays.
+            </summary>
+        </member>
+        <member name="E:PixlPunkt.UI.CanvasArea.DocumentWorkspaceHost.CanvasPanePoppedOutChanged">
+            <summary>Raised when the canvas leaves the tab for its own window, or comes back.</summary>
+        </member>
+        <member name="M:PixlPunkt.UI.CanvasArea.DocumentWorkspaceHost.PopOutCanvasPane(Microsoft.UI.Xaml.Window)">
+            <summary>
+            Moves the canvas into its own window (or brings that window forward), leaving the
+            voxel workspace the tab. The mirror of <see cref="M:PixlPunkt.UI.CanvasArea.DocumentWorkspaceHost.PopOutVoxelPane(Microsoft.UI.Xaml.Window)"/>; closing the
+            window docks the canvas again.
+            </summary>
+        </member>
+        <member name="M:PixlPunkt.UI.CanvasArea.DocumentWorkspaceHost.DockCanvasPane">
+            <summary>Docks a pulled-out canvas back into the tab (closes its window).</summary>
         </member>
         <member name="M:PixlPunkt.UI.CanvasArea.DocumentWorkspaceHost.PopOutVoxelPane(Microsoft.UI.Xaml.Window)">
             <summary>
@@ -33731,6 +33859,72 @@
             <summary>
             Where the pointer is, measured in the parent: this bar moves as it is dragged, so its
             own coordinates would chase themselves.
+            </summary>
+        </member>
+        <member name="T:PixlPunkt.UI.Controls.WorkspacePaneSplitterMode">
+            <summary>What a <see cref="T:PixlPunkt.UI.Controls.WorkspacePaneSplitter"/> is standing between.</summary>
+        </member>
+        <member name="F:PixlPunkt.UI.Controls.WorkspacePaneSplitterMode.Split">
+            <summary>Both panes showing: drag to resize, a chevron each way to give one pane everything.</summary>
+        </member>
+        <member name="F:PixlPunkt.UI.Controls.WorkspacePaneSplitterMode.LeftCollapsed">
+            <summary>The left pane is collapsed: one chevron, to bring it back.</summary>
+        </member>
+        <member name="F:PixlPunkt.UI.Controls.WorkspacePaneSplitterMode.RightCollapsed">
+            <summary>The right pane is collapsed: one chevron, to bring it back.</summary>
+        </member>
+        <member name="T:PixlPunkt.UI.Controls.WorkspacePaneSplitter">
+            <summary>
+            The bar between the two panes of a document tab (the pixel canvas and the voxel
+            workspace). Either pane can be collapsed so the other has the whole tab.
+            </summary>
+            <remarks>
+            <see cref="T:PixlPunkt.UI.Controls.CollapsibleSplitter"/> stood here before and could only ever collapse the pane
+            on one side of it, so the voxel workspace could be put away to work on the canvas but the
+            canvas could not be put away to work on the voxels. This one has a chevron pointing each
+            way and looks like that one otherwise (the same bar, the same pill). It owns no layout:
+            it reports a drag and which chevron was pressed, and the host
+            (<c>DocumentWorkspaceHost</c>) decides the columns, because the host is what knows whether
+            a pane is hidden, collapsed or out in its own window.
+            </remarks>
+        </member>
+        <member name="E:PixlPunkt.UI.Controls.WorkspacePaneSplitter.DragStarted">
+            <summary>The bar was pressed (not a chevron) with both panes showing.</summary>
+        </member>
+        <member name="E:PixlPunkt.UI.Controls.WorkspacePaneSplitter.Dragged">
+            <summary>How far right the pointer now is from where it was pressed, in pixels (negative is left).</summary>
+        </member>
+        <member name="E:PixlPunkt.UI.Controls.WorkspacePaneSplitter.CollapseLeftRequested">
+            <summary>The chevron pointing left was pressed with both panes showing: give the right pane the tab.</summary>
+        </member>
+        <member name="E:PixlPunkt.UI.Controls.WorkspacePaneSplitter.CollapseRightRequested">
+            <summary>The chevron pointing right was pressed with both panes showing: give the left pane the tab.</summary>
+        </member>
+        <member name="E:PixlPunkt.UI.Controls.WorkspacePaneSplitter.RestoreRequested">
+            <summary>The one chevron was pressed while a pane is collapsed: show both again.</summary>
+        </member>
+        <member name="P:PixlPunkt.UI.Controls.WorkspacePaneSplitter.LeftPaneName">
+            <summary>What the pane on the left is called, for the tooltips ("canvas").</summary>
+        </member>
+        <member name="P:PixlPunkt.UI.Controls.WorkspacePaneSplitter.RightPaneName">
+            <summary>What the pane on the right is called, for the tooltips ("voxel workspace").</summary>
+        </member>
+        <member name="M:PixlPunkt.UI.Controls.WorkspacePaneSplitter.PointerX(Microsoft.UI.Xaml.Input.PointerRoutedEventArgs)">
+            <summary>Measured in the parent: this bar moves as it is dragged.</summary>
+        </member>
+        <member name="M:PixlPunkt.UI.Controls.WorkspacePaneSplitter.InitializeComponent">
+            <summary>
+            InitializeComponent()
+            </summary>
+        </member>
+        <member name="M:PixlPunkt.UI.Controls.WorkspacePaneSplitter.Connect(System.Int32,System.Object)">
+            <summary>
+            Connect()
+            </summary>
+        </member>
+        <member name="M:PixlPunkt.UI.Controls.WorkspacePaneSplitter.GetBindingConnector(System.Int32,System.Object)">
+            <summary>
+            GetBindingConnector(int connectionId, object target)
             </summary>
         </member>
         <member name="T:PixlPunkt.UI.Controls.WrapPanel">
@@ -37500,6 +37694,15 @@
             Steps the animation forward one frame.
             </summary>
         </member>
+        <member name="M:PixlPunkt.UI.PixlPunktMainWindow.OpenDocInWindow(PixlPunkt.Core.Document.CanvasDocument,System.Boolean)">
+            <summary>Opens a document in a window of its own, or brings its window forward.</summary>
+            <param name="doc">The document to show.</param>
+            <param name="wholeWorkspace">
+            True when the document's tab is being moved into the window, so the window gets
+            everything the tab had (the voxel workspace too). False for a second view of a
+            document that keeps its tab: the canvas alone.
+            </param>
+        </member>
         <member name="M:PixlPunkt.UI.PixlPunktMainWindow.ShowNewCanvasDialogAsync">
             <summary>
             The one New Canvas flow (Ctrl+N, File menu, tab "+"). Create makes the canvas the
@@ -38678,6 +38881,13 @@
         <member name="M:PixlPunkt.UI.Voxel.VoxelWorkspaceControl.TileToImage(PixlPunkt.Core.Tile.TileDefinition)">
             <summary>
             Converts a tile to an <see cref="T:PixlPunkt.Core.Voxel.ImageData"/>, or returns null.
+            </summary>
+        </member>
+        <member name="M:PixlPunkt.UI.Voxel.VoxelWorkspaceControl.SetBackdropWalls(System.Boolean,PixlPunkt.Core.Voxel.ImageData,PixlPunkt.Core.Voxel.ImageData,PixlPunkt.Core.Voxel.ImageData,PixlPunkt.Core.Voxel.ImageData,PixlPunkt.Core.Voxel.ImageData,PixlPunkt.Core.Voxel.ImageData)">
+            <summary>
+            Hands the cage its six wall pictures. The far walls only use their own tile in six-face
+            mode; otherwise (and for a six-face slot left empty) <see cref="T:PixlPunkt.Core.Voxel.BackdropWalls"/> gives
+            them the near tile mirrored, to match the model standing in front of them.
             </summary>
         </member>
         <member name="M:PixlPunkt.UI.Voxel.VoxelWorkspaceControl.ApplySixFaceOverrides(PixlPunkt.Core.Voxel.VoxelVolume,PixlPunkt.Core.Tile.TileDefinition,PixlPunkt.Core.Tile.TileDefinition,PixlPunkt.Core.Tile.TileDefinition)">

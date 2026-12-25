@@ -29,8 +29,19 @@ namespace PixlPunkt.UI
                 if (_tabAddButton.RenderTransform is not TranslateTransform)
                     _tabAddButton.RenderTransform = new TranslateTransform();
 
-                // Re-evaluate whenever tabs change / layout changes
-                // Re-evaluate whenever tabs change / layout changes
+                // Re-evaluate whenever tabs change / layout changes.
+                //
+                // THE ONE THAT MATTERS is TabItemsChanged: the TabView raises it itself for every
+                // add and remove, whatever the collection behind TabItems happens to be. The two
+                // probes below it only subscribe when that collection implements one of two
+                // interfaces; where it implements neither, nothing told this code a tab had
+                // arrived. The empty strip's nudge (13px down, set once at start-up) then stayed
+                // on the button beside a real tab: the plus sat 13px low and lost its bottom
+                // edge under the canvas, until a window resize happened to re-run this and put
+                // it back. Opening a file, a recent file or a restored session all add a tab
+                // without passing through the two places that call UpdateAddButtonOffset by hand.
+                tabView.TabItemsChanged += (_, __) => UpdateAddButtonOffset(tabView);
+
                 if (tabView.TabItems is IObservableVector<object> ov)
                 {
                     ov.VectorChanged += (_, __) => UpdateAddButtonOffset(tabView);

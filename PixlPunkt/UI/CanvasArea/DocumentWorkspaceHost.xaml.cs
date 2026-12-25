@@ -20,11 +20,26 @@ namespace PixlPunkt.UI.CanvasArea
             Voxel = 1,
         }
 
+        /// <summary>
+        /// With the canvas and the voxel workspace both in the tab: which of them it shows.
+        /// Either can be collapsed to give the other the whole tab (24 Dec 2026; until then only
+        /// the voxel workspace could be put away). Not saved with the document: a file opens split.
+        /// </summary>
+        private enum PaneLayout
+        {
+            Split = 0,
+            CanvasOnly = 1,   // the voxel workspace is collapsed
+            VoxelOnly = 2,    // the canvas is collapsed
+        }
+
         private const double DefaultVoxelPaneWidth = 560d;
         private const double MinVoxelPaneWidth = 360d;
+        private const double MinCanvasPaneWidth = 200d;
         private const double DefaultGlyphPaneWidth = 300d;
         private double _lastVoxelPaneWidth = DefaultVoxelPaneWidth;
         private ActiveWorkspacePane _activePane = ActiveWorkspacePane.Canvas;
+        private PaneLayout _layout = PaneLayout.Split;
+        private double _dragStartVoxelWidth;
 
         public DocumentWorkspaceHost(CanvasDocument document, PaletteService? palette = null)
         {
@@ -43,21 +58,22 @@ namespace PixlPunkt.UI.CanvasArea
                 _lastVoxelPaneWidth = ws.VoxelPaneWidth;
             }
 
-            PaneSplitter.DefaultExpandedWidth = _lastVoxelPaneWidth;
-            PaneSplitter.MinExpandedWidth = MinVoxelPaneWidth;
             HookWorkspaceActivationHandlers();
+            HookPaneSplitter();
 
             if (VoxelPaneBorder != null)
             {
                 VoxelPaneBorder.SizeChanged += (_, __) =>
                 {
-                    if (!IsVoxelPaneVisible)
+                    // Only a width the user chose beside the canvas is worth remembering: with
+                    // the canvas collapsed or out in its own window the voxel pane is as wide as
+                    // the tab, and that must not become the width it splits back to.
+                    if (!IsSplitShowing)
                         return;
 
                     if (VoxelColumn.ActualWidth >= MinVoxelPaneWidth)
                     {
                         _lastVoxelPaneWidth = VoxelColumn.ActualWidth;
-                        PaneSplitter.DefaultExpandedWidth = _lastVoxelPaneWidth;
                         PersistVoxelPaneState();
                     }
                 };
@@ -131,37 +147,179 @@ namespace PixlPunkt.UI.CanvasArea
             if (IsVoxelPaneVisible == visible)
                 return;
 
+            // Putting the voxel workspace away while it is beside the canvas: keep the width it had.
+            if (!visible && IsSplitShowing && VoxelColumn.ActualWidth >= MinVoxelPaneWidth)
+                _lastVoxelPaneWidth = VoxelColumn.ActualWidth;
+
             IsVoxelPaneVisible = visible;
 
-            if (visible)
-            {
-                SplitterColumn.Width = new GridLength(6);
-                VoxelColumn.Width = new GridLength(_lastVoxelPaneWidth);
-                PaneSplitter.Visibility = Visibility.Visible;
-                PaneSplitter.IsCollapsed = false;
-                VoxelPaneBorder.Visibility = Visibility.Visible;
-            }
-            else
-            {
-                if (VoxelColumn.ActualWidth >= MinVoxelPaneWidth)
-                {
-                    _lastVoxelPaneWidth = VoxelColumn.ActualWidth;
-                    PaneSplitter.DefaultExpandedWidth = _lastVoxelPaneWidth;
-                }
+            // Opening it is asking to see it. A collapse left over from last time would open
+            // the pane and show nothing.
+            if (visible && _layout == PaneLayout.CanvasOnly)
+                _layout = PaneLayout.Split;
 
-                SplitterColumn.Width = new GridLength(0);
-                VoxelColumn.Width = new GridLength(0);
-                PaneSplitter.Visibility = Visibility.Collapsed;
-                VoxelPaneBorder.Visibility = Visibility.Collapsed;
-                SetActivePane(ActiveWorkspacePane.Canvas);
-            }
-
+            ApplyPaneLayout();
             PersistVoxelPaneState();
             VoxelPaneVisibilityChanged?.Invoke(IsVoxelPaneVisible);
-            UpdateActivePaneVisuals();
         }
 
         public void ShowVoxelPane() => SetVoxelPaneVisible(true);
+
+        // ════════════════════════════════════════════════════════════════════
+        // WHAT THE TAB SHOWS
+        // ════════════════════════════════════════════════════════════════════
+        // Two panes, and four things that can be true of each: it is in the tab, it is collapsed
+        // to give the other the tab, it is hidden (the voxel workspace only), or it is out in a
+        // window of its own. ApplyPaneLayout is the one place that turns those into columns.
+
+        /// <summary>True when the canvas and the voxel workspace are both in the tab and both showing.</summary>
+        private bool IsSplitShowing =>
+            IsVoxelPaneVisible && _canvasPopOut == null && _layout == PaneLayout.Split;
+
+        /// <summary>The canvas is collapsed and the voxel workspace has the whole tab.</summary>
+        public bool IsCanvasPaneCollapsed =>
+            IsVoxelPaneVisible && _canvasPopOut == null && _layout == PaneLayout.VoxelOnly;
+
+        /// <summary>
+        /// Collapses the canvas so the voxel workspace takes the whole tab, or brings it back.
+        /// Needs the voxel workspace open in the tab: with nothing beside it there is nothing to
+        /// give the space to, and the canvas stays.
+        /// </summary>
+        public void SetCanvasPaneCollapsed(bool collapsed)
+        {
+            if (collapsed && (!IsVoxelPaneVisible || _canvasPopOut != null))
+                return;
+            _layout = collapsed ? PaneLayout.VoxelOnly : PaneLayout.Split;
+            ApplyPaneLayout();
+        }
+
+        public void ToggleCanvasPaneCollapsed() => SetCanvasPaneCollapsed(!IsCanvasPaneCollapsed);
+
+        private void ApplyPaneLayout()
+        {
+            bool canvasHere = _canvasPopOut == null;
+            bool voxelHere = IsVoxelPaneVisible;            // false while hidden, and while popped out
+            bool both = canvasHere && voxelHere;
+
+            // A collapse only means something while both panes are in the tab.
+            var layout = both ? _layout : PaneLayout.Split;
+            bool showCanvas = canvasHere && layout != PaneLayout.VoxelOnly;
+            bool showVoxel = voxelHere && layout != PaneLayout.CanvasOnly;
+
+            CanvasPaneBorder.Visibility = showCanvas ? Visibility.Visible : Visibility.Collapsed;
+            VoxelPaneBorder.Visibility = showVoxel ? Visibility.Visible : Visibility.Collapsed;
+            EmptyTabNote.Visibility = showCanvas || showVoxel ? Visibility.Collapsed : Visibility.Visible;
+
+            PaneSplitter.Visibility = both ? Visibility.Visible : Visibility.Collapsed;
+            SplitterColumn.Width = new GridLength(both ? 6 : 0);
+            PaneSplitter.Mode = layout switch
+            {
+                PaneLayout.VoxelOnly => PixlPunkt.UI.Controls.WorkspacePaneSplitterMode.LeftCollapsed,
+                PaneLayout.CanvasOnly => PixlPunkt.UI.Controls.WorkspacePaneSplitterMode.RightCollapsed,
+                _ => PixlPunkt.UI.Controls.WorkspacePaneSplitterMode.Split,
+            };
+
+            // Whichever pane is showing alone takes the star; side by side the canvas takes the
+            // star and the voxel workspace the width it was last given.
+            if (showCanvas && showVoxel)
+            {
+                CanvasColumn.Width = new GridLength(1, GridUnitType.Star);
+                VoxelColumn.MinWidth = MinVoxelPaneWidth;
+                // Whole pixels: a fractional column puts the bar and both panes on half pixels,
+                // and the seams between them blur into what looks like a gap.
+                VoxelColumn.Width = new GridLength(Math.Round(_lastVoxelPaneWidth));
+            }
+            else if (showVoxel)
+            {
+                CanvasColumn.Width = new GridLength(0);
+                VoxelColumn.MinWidth = 0;
+                VoxelColumn.Width = new GridLength(1, GridUnitType.Star);
+            }
+            else
+            {
+                // The canvas alone, or neither (the note about both being out sits in its place).
+                CanvasColumn.Width = new GridLength(1, GridUnitType.Star);
+                VoxelColumn.MinWidth = 0;
+                VoxelColumn.Width = new GridLength(0);
+            }
+
+            // The active pane is one that can be seen. Nothing else about which pane is active,
+            // or what the tool rail does with it, is changed here.
+            if (!showVoxel)
+                SetActivePane(ActiveWorkspacePane.Canvas);
+            else if (!showCanvas && canvasHere)
+                SetActivePane(ActiveWorkspacePane.Voxel);
+            UpdateActivePaneVisuals();
+
+            RootGrid.InvalidateMeasure();
+            RootGrid.InvalidateArrange();
+        }
+
+        private void HookPaneSplitter()
+        {
+            PaneSplitter.CollapseLeftRequested += () => SetCanvasPaneCollapsed(true);
+            PaneSplitter.CollapseRightRequested += () => { _layout = PaneLayout.CanvasOnly; ApplyPaneLayout(); };
+            PaneSplitter.RestoreRequested += () => { _layout = PaneLayout.Split; ApplyPaneLayout(); };
+
+            PaneSplitter.DragStarted += () => _dragStartVoxelWidth = VoxelColumn.ActualWidth;
+            PaneSplitter.Dragged += dx =>
+            {
+                if (!IsSplitShowing) return;
+                // Dragging left makes the voxel workspace wider. It keeps its minimum, and the
+                // canvas keeps enough to be a canvas.
+                double room = RootGrid.ActualWidth - SplitterColumn.ActualWidth
+                              - GlyphSplitterColumn.ActualWidth - GlyphColumn.ActualWidth;
+                double max = Math.Max(MinVoxelPaneWidth, room - MinCanvasPaneWidth);
+                VoxelColumn.Width = new GridLength(Math.Round(Math.Clamp(_dragStartVoxelWidth - dx, MinVoxelPaneWidth, max)));
+            };
+        }
+
+        // ════════════════════════════════════════════════════════════════════
+        // PULLING THE CANVAS OUT
+        // ════════════════════════════════════════════════════════════════════
+
+        private CanvasPaneWindow? _canvasPopOut;
+
+        public bool IsCanvasPanePoppedOut => _canvasPopOut != null;
+
+        /// <summary>Raised when the canvas leaves the tab for its own window, or comes back.</summary>
+        public event Action<bool>? CanvasPanePoppedOutChanged;
+
+        /// <summary>
+        /// Moves the canvas into its own window (or brings that window forward), leaving the
+        /// voxel workspace the tab. The mirror of <see cref="PopOutVoxelPane"/>; closing the
+        /// window docks the canvas again.
+        /// </summary>
+        public void PopOutCanvasPane(Window? owner = null)
+        {
+            if (_canvasPopOut != null)
+            {
+                _canvasPopOut.Activate();
+                return;
+            }
+
+            CanvasHostPresenter.Content = null;
+            _canvasPopOut = new CanvasPaneWindow(CanvasHost, $"{Document.Name} - Canvas", onClosed: () =>
+            {
+                _canvasPopOut = null;
+                CanvasHostPresenter.Content = CanvasHost;
+                ApplyPaneLayout();
+                CanvasPanePoppedOutChanged?.Invoke(false);
+            });
+            ApplyPaneLayout();
+            _canvasPopOut.Show(owner);
+            CanvasPanePoppedOutChanged?.Invoke(true);
+        }
+
+        /// <summary>Docks a pulled-out canvas back into the tab (closes its window).</summary>
+        public void DockCanvasPane()
+        {
+            _canvasPopOut?.Close();   // the Closed handler re-parents and lays the tab out again
+        }
+
+        private void EmptyTabNote_DockCanvas_Click(object sender, RoutedEventArgs e) => DockCanvasPane();
+
+        private void EmptyTabNote_DockVoxel_Click(object sender, RoutedEventArgs e) => DockVoxelPane();
 
         // ════════════════════════════════════════════════════════════════════
         // POP-OUT

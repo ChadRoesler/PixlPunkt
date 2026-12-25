@@ -176,12 +176,7 @@ namespace PixlPunkt.UI.Voxel
                 _cachedCardinalPixelPreviewImages = null;
                 _pixelPreviewSpriteCache = null;
 
-                _backdropFrontProjectionImage = frontImg;
-                _backdropBackProjectionImage = isSixFace ? (backOverrideImg ?? frontImg) : frontImg;
-                _backdropLeftProjectionImage = sideImg;
-                _backdropRightProjectionImage = isSixFace ? (rightOverrideImg ?? sideImg) : sideImg;
-                _backdropTopProjectionImage = topImg;
-                _backdropBottomProjectionImage = isSixFace ? (bottomOverrideImg ?? topImg) : topImg;
+                SetBackdropWalls(isSixFace, frontImg, sideImg, topImg, backOverrideImg, rightOverrideImg, bottomOverrideImg);
 
                 _camera.ConfigureForVolume(volume.Size);
                 _editEngine.Selection.Clear();
@@ -239,12 +234,31 @@ namespace PixlPunkt.UI.Voxel
                 }
             }
 
-            _backdropFrontProjectionImage = frontImg;
-            _backdropBackProjectionImage = isSixFace ? (backOverrideImg ?? frontImg) : frontImg;
-            _backdropLeftProjectionImage = sideImg;
-            _backdropRightProjectionImage = isSixFace ? (rightOverrideImg ?? sideImg) : sideImg;
-            _backdropTopProjectionImage = topImg;
-            _backdropBottomProjectionImage = isSixFace ? (bottomOverrideImg ?? topImg) : topImg;
+            SetBackdropWalls(isSixFace, frontImg, sideImg, topImg, backOverrideImg, rightOverrideImg, bottomOverrideImg);
+        }
+
+        /// <summary>
+        /// Hands the cage its six wall pictures. The far walls only use their own tile in six-face
+        /// mode; otherwise (and for a six-face slot left empty) <see cref="BackdropWalls"/> gives
+        /// them the near tile mirrored, to match the model standing in front of them.
+        /// </summary>
+        private void SetBackdropWalls(
+            bool isSixFace,
+            ImageData? frontImg, ImageData? sideImg, ImageData? topImg,
+            ImageData? backOverrideImg, ImageData? rightOverrideImg, ImageData? bottomOverrideImg)
+        {
+            var walls = BackdropWalls.From(
+                frontImg, sideImg, topImg,
+                isSixFace ? backOverrideImg : null,
+                isSixFace ? rightOverrideImg : null,
+                isSixFace ? bottomOverrideImg : null);
+
+            _backdropFrontProjectionImage = walls.Front;
+            _backdropBackProjectionImage = walls.Back;
+            _backdropLeftProjectionImage = walls.Left;
+            _backdropRightProjectionImage = walls.Right;
+            _backdropTopProjectionImage = walls.Top;
+            _backdropBottomProjectionImage = walls.Bottom;
         }
 
         /// <summary>
