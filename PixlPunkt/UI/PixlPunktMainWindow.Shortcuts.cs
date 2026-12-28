@@ -284,6 +284,13 @@ namespace PixlPunkt.UI
             bool alt = (Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Menu) &
                         Windows.UI.Core.CoreVirtualKeyStates.Down) != 0;
 
+            // With the voxel side being worked in, the same keys pick the voxel counterparts.
+            if (TryHandleToolShortcutForVoxel(e.Key, ctrl, shift, alt))
+            {
+                e.Handled = true;
+                return;
+            }
+
             if (_toolState.TryActivateByShortcut(e.Key, ctrl, shift, alt))
             {
                 e.Handled = true;

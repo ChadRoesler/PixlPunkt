@@ -106,7 +106,7 @@ namespace PixlPunkt.Core.Document
         /// Version 20: Added voxel pixel-preview antialiasing strength
         /// Version 21: Removed voxel lighting ambient from workspace state and added voxel sidebar section collapse state
         /// </summary>
-        private const int CurrentVersion = 24;
+        private const int CurrentVersion = 25;
 
         private const int NodeType_RasterLayer = 1;
         private const int NodeType_Folder = 2;
@@ -823,6 +823,8 @@ namespace PixlPunkt.Core.Document
             bw.Write(state.LightIntensity);
             bw.Write(state.LightFalloff);
             bw.Write(state.LightCastShadows);
+            bw.Write(state.LightFalloffStart);      // v25: the light's two radii
+            bw.Write(state.LightFalloffEnd);
 
             bw.Write(state.VoxelPaneVisible);
             bw.Write(state.VoxelPaneWidth);
@@ -1790,6 +1792,18 @@ namespace PixlPunkt.Core.Document
                 _ = br.ReadSingle(); // legacy ambient field (removed in v21)
             }
             state.LightCastShadows = br.ReadBoolean();
+            if (version >= 25)
+            {
+                state.LightFalloffStart = br.ReadSingle();
+                state.LightFalloffEnd = br.ReadSingle();
+            }
+            else
+            {
+                // A light from before radii: left at 0 so the workspace works some out from the
+                // old factor once it has the model in front of it.
+                state.LightFalloffStart = 0f;
+                state.LightFalloffEnd = 0f;
+            }
 
             if (version >= 14)
             {

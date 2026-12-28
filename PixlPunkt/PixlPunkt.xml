@@ -9185,6 +9185,15 @@
             preferences can evolve independently from canonical voxel model data.
             </remarks>
         </member>
+        <member name="P:PixlPunkt.Core.Document.VoxelWorkspaceDocumentState.LightFalloff">
+            <summary>The old falloff factor; only in force while <see cref="P:PixlPunkt.Core.Document.VoxelWorkspaceDocumentState.LightFalloffEnd"/> is 0.</summary>
+        </member>
+        <member name="P:PixlPunkt.Core.Document.VoxelWorkspaceDocumentState.LightFalloffStart">
+            <summary>Full strength out to here (voxel units). See <c>VoxelLightFalloff</c>.</summary>
+        </member>
+        <member name="P:PixlPunkt.Core.Document.VoxelWorkspaceDocumentState.LightFalloffEnd">
+            <summary>Nothing from here on (voxel units). 0 = a light from before radii, not converted yet.</summary>
+        </member>
         <member name="T:PixlPunkt.Core.Effects.Builders.EffectBuilder">
             <summary>
             Fluent builder for creating <see cref="T:PixlPunkt.PluginSdk.Effects.IEffectRegistration"/> instances.
@@ -27770,6 +27779,14 @@
             <param name="alt">Whether Alt is held.</param>
             <returns>True if a matching tool was found and activated; false otherwise.</returns>
         </member>
+        <member name="M:PixlPunkt.Core.Tools.ToolState.FindToolIdByShortcut(Windows.System.VirtualKey,System.Boolean,System.Boolean,System.Boolean)">
+            <summary>
+            The tool a key combination is the shortcut of, without selecting it. The voxel side
+            asks this, so that a pixel tool's shortcut picks that tool's voxel counterpart while
+            the voxel workspace is the one being worked in.
+            </summary>
+            <returns>The tool id, or null when the keys are no tool's shortcut.</returns>
+        </member>
         <member name="M:PixlPunkt.Core.Tools.ToolState.UpdateBrush(System.Action{PixlPunkt.Core.Tools.BrushSettings})">
             <summary>
             Updates the universal BrushSettings via a mutator action.
@@ -29060,6 +29077,73 @@
             workspace share one undo timeline; null gives the engine a private stack (tests).
             </param>
         </member>
+        <member name="M:PixlPunkt.Core.Voxel.Editing.VoxelEditEngine.SetFaceColors(System.Collections.Generic.IReadOnlyList{PixlPunkt.Core.Voxel.Editing.VoxelFaceRef},System.UInt32,System.String)">
+            <summary>
+            Sets many faces to one colour as ONE step: one undo, one <see cref="E:PixlPunkt.Core.Voxel.Editing.VoxelEditEngine.ModelChanged"/>.
+            For the bucket, where setting them one at a time would put a history item and a
+            redraw behind every face of a fill. Faces that are out of bounds, not there, or
+            already that colour are skipped.
+            </summary>
+            <returns>The faces that actually changed, with the colour each had before.</returns>
+        </member>
+        <member name="T:PixlPunkt.Core.Voxel.Editing.VoxelFaceRef">
+            <summary>One face of one voxel.</summary>
+        </member>
+        <member name="M:PixlPunkt.Core.Voxel.Editing.VoxelFaceRef.#ctor(System.Int32,System.Int32,System.Int32,PixlPunkt.Core.Voxel.Face)">
+            <summary>One face of one voxel.</summary>
+        </member>
+        <member name="T:PixlPunkt.Core.Voxel.Editing.VoxelFaceFlood">
+            <summary>
+            The voxel bucket: which faces a fill started on one face reaches.
+            </summary>
+            <remarks>
+            <para>
+            27 Dec 2026, Chad's toolbox: "bucket works like bucket but for face color". The pixel
+            bucket floods across touching pixels of one colour; this floods across touching FACES of
+            one colour, over the model's surface. Two faces touch when they share an edge, and the
+            surface goes round corners, so by default the fill does too: along the flat, over the
+            edge of a block onto its side, and up the wall where a block stands on another.
+            <c>samePlaneOnly</c> keeps it on the flat it started on.
+            </para>
+            <para>
+            Only exposed faces count (a face with another voxel against it is not part of the
+            surface). Which way each <see cref="T:PixlPunkt.Core.Voxel.Face"/> points is the renderer's, which is not what
+            the enum's own comments say: <see cref="F:PixlPunkt.Core.Voxel.Face.Back"/> is +Z and <see cref="F:PixlPunkt.Core.Voxel.Face.Front"/>
+            is -Z.
+            </para>
+            </remarks>
+        </member>
+        <member name="M:PixlPunkt.Core.Voxel.Editing.VoxelFaceFlood.Normal(PixlPunkt.Core.Voxel.Face)">
+            <summary>The way a face points, as the renderer draws it.</summary>
+        </member>
+        <member name="M:PixlPunkt.Core.Voxel.Editing.VoxelFaceFlood.FaceToward(System.Int32,System.Int32,System.Int32)">
+            <summary>The face that points along an axis direction.</summary>
+        </member>
+        <member name="M:PixlPunkt.Core.Voxel.Editing.VoxelFaceFlood.Matches(PixlPunkt.Core.Voxel.Rgba32,PixlPunkt.Core.Voxel.Rgba32,System.Int32,System.Boolean)">
+            <summary>True when the two colours are within <paramref name="tolerance"/> on every channel.</summary>
+        </member>
+        <member name="M:PixlPunkt.Core.Voxel.Editing.VoxelFaceFlood.IsExposed(PixlPunkt.Core.Voxel.VoxelVolume,System.Int32,System.Int32,System.Int32,PixlPunkt.Core.Voxel.Face)">
+            <summary>True when the voxel is there and nothing stands against that face of it.</summary>
+        </member>
+        <member name="M:PixlPunkt.Core.Voxel.Editing.VoxelFaceFlood.Collect(PixlPunkt.Core.Voxel.VoxelVolume,PixlPunkt.Core.Voxel.Editing.VoxelFaceRef,System.Int32,System.Boolean,System.Boolean)">
+            <summary>
+            The faces a fill started on <paramref name="start"/> reaches, the start included.
+            </summary>
+            <param name="volume">The model.</param>
+            <param name="start">The face clicked.</param>
+            <param name="tolerance">How far from the clicked face's colour a face may be, per channel.</param>
+            <param name="contiguous">
+            True: only faces joined to the start by faces that match. False: every exposed face
+            that matches, wherever it is on the model.
+            </param>
+            <param name="samePlaneOnly">
+            True: stay on the flat the start is on (same way up, same level) and do not go round
+            corners.
+            </param>
+        </member>
+        <member name="M:PixlPunkt.Core.Voxel.Editing.VoxelFaceFlood.Tangents(System.ValueTuple{System.Int32,System.Int32,System.Int32},System.Span{System.ValueTuple{System.Int32,System.Int32,System.Int32}})">
+            <summary>The four directions that run along a face: every axis direction but its normal's.</summary>
+        </member>
         <member name="T:PixlPunkt.Core.Voxel.Editing.VoxelSelectionService">
             <summary>
             Maintains voxel selection state for the voxel workspace.
@@ -29775,10 +29859,42 @@
             Phase 0 scaffolding only: built-in voxel tool registrations are added in later phases.
             </remarks>
         </member>
+        <member name="T:PixlPunkt.Core.Voxel.Tools.VoxelFillToolSettings">
+            <summary>
+            The voxel bucket's options: the pixel bucket's two, and one only a surface needs.
+            </summary>
+        </member>
+        <member name="P:PixlPunkt.Core.Voxel.Tools.VoxelFillToolSettings.Tolerance">
+            <summary>How far from the clicked face's colour a face may be and still be filled.</summary>
+        </member>
+        <member name="P:PixlPunkt.Core.Voxel.Tools.VoxelFillToolSettings.Contiguous">
+            <summary>Fill only faces joined to the one clicked; off fills every matching face on the model.</summary>
+        </member>
+        <member name="P:PixlPunkt.Core.Voxel.Tools.VoxelFillToolSettings.SamePlaneOnly">
+            <summary>Stay on the flat that was clicked instead of following the surface round corners.</summary>
+        </member>
+        <member name="T:PixlPunkt.Core.Voxel.Tools.VoxelReplacerToolSettings">
+            <summary>
+            The voxel replacer's options. It is the pixel replacer for faces: a brush that changes
+            only the faces it passes over whose colour is the background colour, to the foreground.
+            </summary>
+        </member>
+        <member name="P:PixlPunkt.Core.Voxel.Tools.VoxelReplacerToolSettings.Tolerance">
+            <summary>How far from the background colour a face may be and still be replaced.</summary>
+        </member>
         <member name="T:PixlPunkt.Core.Voxel.Tools.VoxelLightingToolSettings">
             <summary>
             Built-in voxel lighting utility settings exposed through the shared tool options UI.
             </summary>
+        </member>
+        <member name="F:PixlPunkt.Core.Voxel.Tools.VoxelLightingToolSettings.MaxFalloffRadius">
+            <summary>The widest a falloff radius may be set, in voxel units.</summary>
+        </member>
+        <member name="P:PixlPunkt.Core.Voxel.Tools.VoxelLightingToolSettings.FalloffStart">
+            <summary>Full strength out to this distance from the light, in voxel units.</summary>
+        </member>
+        <member name="P:PixlPunkt.Core.Voxel.Tools.VoxelLightingToolSettings.FalloffEnd">
+            <summary>No light from this distance on, in voxel units.</summary>
         </member>
         <member name="T:PixlPunkt.Core.Voxel.Tools.IVoxelToolRegistration">
             <summary>Core/runtime voxel tool registration contract.</summary>
@@ -29795,6 +29911,124 @@
         <member name="T:PixlPunkt.Core.Voxel.Tools.VoxelToolIds">
             <summary>Built-in voxel tool identifiers.</summary>
         </member>
+        <member name="F:PixlPunkt.Core.Voxel.Tools.VoxelToolIds.FaceFill">
+            <summary>The bucket: floods a face colour over the surface.</summary>
+        </member>
+        <member name="F:PixlPunkt.Core.Voxel.Tools.VoxelToolIds.FaceReplace">
+            <summary>The replacer: a brush that turns faces of the background colour into the foreground colour.</summary>
+        </member>
+        <member name="F:PixlPunkt.Core.Voxel.Tools.VoxelToolIds.Pan">
+            <summary>Left-drag moves the view. The voxel counterpart of the pixel Pan tool.</summary>
+        </member>
+        <member name="F:PixlPunkt.Core.Voxel.Tools.VoxelToolIds.Zoom">
+            <summary>Click zooms in, Alt-click out. The voxel counterpart of the pixel Zoom tool.</summary>
+        </member>
+        <member name="T:PixlPunkt.Core.Voxel.Tools.VoxelRailSection">
+            <summary>The sections of the voxel tool rail, top to bottom.</summary>
+        </member>
+        <member name="T:PixlPunkt.Core.Voxel.Tools.VoxelRailSlot">
+            <summary>
+            One place on the voxel tool rail.
+            </summary>
+            <param name="Section">The section it sits in.</param>
+            <param name="Label">Its name.</param>
+            <param name="ToolId">
+            The voxel tool it selects, or null when the tool is in the plan and not built yet: the
+            place is still shown, greyed out, so the rail has its final shape from the start.
+            </param>
+            <param name="PixelTwinId">
+            The pixel tool it is the voxel counterpart of, whose icon it wears so the two rails read
+            as one. Null for a tool with no pixel counterpart (add a voxel, the light).
+            </param>
+            <param name="Hint">A line for the tooltip: what the modifiers do, or what it will do.</param>
+        </member>
+        <member name="M:PixlPunkt.Core.Voxel.Tools.VoxelRailSlot.#ctor(PixlPunkt.Core.Voxel.Tools.VoxelRailSection,System.String,System.String,System.String,System.String)">
+            <summary>
+            One place on the voxel tool rail.
+            </summary>
+            <param name="Section">The section it sits in.</param>
+            <param name="Label">Its name.</param>
+            <param name="ToolId">
+            The voxel tool it selects, or null when the tool is in the plan and not built yet: the
+            place is still shown, greyed out, so the rail has its final shape from the start.
+            </param>
+            <param name="PixelTwinId">
+            The pixel tool it is the voxel counterpart of, whose icon it wears so the two rails read
+            as one. Null for a tool with no pixel counterpart (add a voxel, the light).
+            </param>
+            <param name="Hint">A line for the tooltip: what the modifiers do, or what it will do.</param>
+        </member>
+        <member name="P:PixlPunkt.Core.Voxel.Tools.VoxelRailSlot.Section">
+            <summary>The section it sits in.</summary>
+        </member>
+        <member name="P:PixlPunkt.Core.Voxel.Tools.VoxelRailSlot.Label">
+            <summary>Its name.</summary>
+        </member>
+        <member name="P:PixlPunkt.Core.Voxel.Tools.VoxelRailSlot.ToolId">
+            <summary>
+            The voxel tool it selects, or null when the tool is in the plan and not built yet: the
+            place is still shown, greyed out, so the rail has its final shape from the start.
+            </summary>
+        </member>
+        <member name="P:PixlPunkt.Core.Voxel.Tools.VoxelRailSlot.PixelTwinId">
+            <summary>
+            The pixel tool it is the voxel counterpart of, whose icon it wears so the two rails read
+            as one. Null for a tool with no pixel counterpart (add a voxel, the light).
+            </summary>
+        </member>
+        <member name="P:PixlPunkt.Core.Voxel.Tools.VoxelRailSlot.Hint">
+            <summary>A line for the tooltip: what the modifiers do, or what it will do.</summary>
+        </member>
+        <member name="P:PixlPunkt.Core.Voxel.Tools.VoxelRailSlot.IsBuilt">
+            <summary>False for a place whose tool is planned and not built.</summary>
+        </member>
+        <member name="T:PixlPunkt.Core.Voxel.Tools.VoxelToolRailLayout">
+            <summary>
+            What is on the voxel tool rail and in what order.
+            </summary>
+            <remarks>
+            <para>
+            27 Dec 2026, Chad, over a screenshot of the pixel rail: "for the tool rail i think we need
+            to hit a bit of an organization part here first". He ringed the swatches, Utility and
+            Selection (they stay), left the pencil and the replacer standing in Brush and crossed out
+            the rest of it, and crossed out Tile and Shape whole. With his toolbox of the same day
+            (voxel add and remove under Brushes, a Lighting section with the two masks and the light)
+            that gives the table below: the voxel rail is the pixel rail with the parts that mean
+            nothing on a voxel model taken out and the parts only a voxel model has put in.
+            </para>
+            <para>
+            The eraser is crossed out and Face Erase is parked ("erase face could mean many things
+            here so we can skip the face erase for now"): the existing Face Erase tool is left off
+            this rail (<see cref="P:PixlPunkt.Core.Voxel.Tools.VoxelToolRailLayout.LeftOff"/>) and stays on the strip across the top of the viewport.
+            </para>
+            </remarks>
+        </member>
+        <member name="P:PixlPunkt.Core.Voxel.Tools.VoxelToolRailLayout.Sections">
+            <summary>The sections in order, with the label each is headed by.</summary>
+        </member>
+        <member name="P:PixlPunkt.Core.Voxel.Tools.VoxelToolRailLayout.Slots">
+            <summary>Every place on the rail, in the order it is laid out (two to a row).</summary>
+        </member>
+        <member name="P:PixlPunkt.Core.Voxel.Tools.VoxelToolRailLayout.LeftOff">
+            <summary>
+            Built-in voxel tools that exist and are deliberately not on this rail. They are not
+            plug-ins, and must not be swept into a section as if they were.
+            </summary>
+        </member>
+        <member name="M:PixlPunkt.Core.Voxel.Tools.VoxelToolRailLayout.VoxelToolForPixelTool(System.String)">
+            <summary>
+            The voxel tool that stands in for a pixel tool, so the pixel tool's shortcut can pick
+            it while the voxel workspace is the one being worked in (Chad, 28 Dec 2026: "shortcuts
+            that are pixel should be for voxel as well").
+            </summary>
+            <returns>
+            The voxel tool's id; null when the pixel tool has no voxel counterpart, or has one
+            that is not built yet.
+            </returns>
+        </member>
+        <member name="M:PixlPunkt.Core.Voxel.Tools.VoxelToolRailLayout.SectionFor(PixlPunkt.PluginSdk.Voxel.VoxelToolCategory)">
+            <summary>The section a tool that is not in <see cref="P:PixlPunkt.Core.Voxel.Tools.VoxelToolRailLayout.Slots"/> (a plug-in's) is added to.</summary>
+        </member>
         <member name="T:PixlPunkt.Core.Voxel.Tools.IVoxelToolRegistry">
             <summary>Registry for voxel workspace tools (built-in and plugin-provided).</summary>
         </member>
@@ -29803,6 +30037,79 @@
         </member>
         <member name="T:PixlPunkt.Core.Voxel.Tools.VoxelToolState">
             <summary>Minimal state container for voxel workspace active tool and settings synchronization.</summary>
+        </member>
+        <member name="M:PixlPunkt.Core.Voxel.Tools.VoxelToolState.UseOwnSettings(System.String,PixlPunkt.Core.Tools.Settings.ToolSettingsBase)">
+            <summary>
+            Gives this state its own settings object for a tool, shown instead of the one the
+            tool was registered with. A registration's settings are shared by every open document;
+            the light is each document's own, so each voxel workspace brings its own here and the
+            options bar edits that document's light and nobody else's.
+            </summary>
+        </member>
+        <member name="T:PixlPunkt.Core.Voxel.VoxelLightFalloff">
+            <summary>
+            How the voxel point light fades with distance: full strength out to a START radius, nothing
+            past an END radius, and a straight fade between the two.
+            </summary>
+            <remarks>
+            <para>
+            27 Dec 2026, Chad: "intensity and falloff need to be a visible thing ... 2 3 circle
+            spheres, circles on x y z, being able to see where the falloff starts and stops (this was
+            a thing i loved in maya that made lighting soooo much easier)."
+            </para>
+            <para>
+            The light used to fade as <c>1 / (1 + k * distance)</c>: one number, no start and no stop,
+            a tail that never reaches zero, so there was nothing to draw a ring at. Two radii in voxel
+            units can be drawn exactly where they act. The fade between them is linear on purpose:
+            half way between the rings is half the light, which is something you can read off the
+            picture.
+            </para>
+            <para>
+            A light saved before this has no radii (<c>end &lt;= 0</c>) and still renders with the old
+            curve until <see cref="M:PixlPunkt.Core.Voxel.VoxelLightFalloff.FromLegacy(System.Single,System.Single,System.Single)"/> has given it some.
+            </para>
+            </remarks>
+        </member>
+        <member name="T:PixlPunkt.Core.Voxel.VoxelLightFalloff.Radii">
+            <summary>The radii and what the light's intensity has to be multiplied by to go with them.</summary>
+        </member>
+        <member name="M:PixlPunkt.Core.Voxel.VoxelLightFalloff.Radii.#ctor(System.Single,System.Single,System.Single)">
+            <summary>The radii and what the light's intensity has to be multiplied by to go with them.</summary>
+        </member>
+        <member name="M:PixlPunkt.Core.Voxel.VoxelLightFalloff.HasRadii(System.Single)">
+            <summary>True when the light has real radii; false means the old curve is in force.</summary>
+        </member>
+        <member name="M:PixlPunkt.Core.Voxel.VoxelLightFalloff.Attenuation(System.Single,System.Single,System.Single,System.Single)">
+            <summary>
+            The light's strength at <paramref name="distance"/>, 0 to 1.
+            </summary>
+            <param name="distance">Distance from the light, in voxel units.</param>
+            <param name="start">Full strength out to here.</param>
+            <param name="end">Nothing from here on. Zero or less: no radii, use the old curve.</param>
+            <param name="legacyFalloff">The old curve's factor, used only when there are no radii.</param>
+        </member>
+        <member name="M:PixlPunkt.Core.Voxel.VoxelLightFalloff.FromLegacy(System.Single,System.Single,System.Single)">
+            <summary>
+            Radii that light a model the way its old falloff factor did, as near as a straight fade
+            can: the fade is laid through the old curve's values at the nearest and farthest parts
+            of the model, so across the model itself the two agree closely.
+            </summary>
+            <param name="legacyFalloff">The saved factor <c>k</c> of <c>1 / (1 + k * d)</c>.</param>
+            <param name="nearest">Distance from the light to the nearest part of the model.</param>
+            <param name="farthest">Distance from the light to the farthest part of the model.</param>
+            <returns>
+            The radii, and an intensity scale below 1 when the old curve was already well under
+            full strength at the light itself (which a fade starting at 1 cannot say on its own).
+            </returns>
+        </member>
+        <member name="M:PixlPunkt.Core.Voxel.VoxelLightFalloff.Recommended(System.Single,System.Single)">
+            <summary>
+            Radii for a light that has never been set up: the near side of the model inside full
+            strength, the far side well into the fade, and both rings close enough to the model to
+            be on screen with it.
+            </summary>
+            <param name="lightToCentre">Distance from the light to the middle of the model.</param>
+            <param name="modelRadius">Half the model's longest diagonal.</param>
         </member>
         <member name="T:PixlPunkt.Core.Voxel.VoxelRenderer">
             <summary>
@@ -29892,6 +30199,13 @@
         <member name="P:PixlPunkt.Core.Voxel.VoxelRenderer.RenderOptions.SurfaceVoxelGridColor">
             <summary>Surface voxel grid line color (packed BGRA, alpha supported).</summary>
         </member>
+        <member name="P:PixlPunkt.Core.Voxel.VoxelRenderer.RenderOptions.SurfaceVoxelGridAdaptive">
+            <summary>
+            Draw each grid pixel in whichever of the grid color and white stands out against the
+            face under it, the way the brush outline picks its ink on the pixel canvas. Off =
+            the grid color everywhere, which vanishes on a dark model. Default true.
+            </summary>
+        </member>
         <member name="P:PixlPunkt.Core.Voxel.VoxelRenderer.RenderOptions.LightingEnabled">
             <summary>Enable lighting preview shading. Off = flat/unlit face colors.</summary>
         </member>
@@ -29914,7 +30228,16 @@
             <summary>Baseline ambient contribution [0..1] applied when lighting is enabled.</summary>
         </member>
         <member name="P:PixlPunkt.Core.Voxel.VoxelRenderer.RenderOptions.LightFalloff">
-            <summary>Distance attenuation factor (0 = none).</summary>
+            <summary>
+            The old distance attenuation factor (0 = none). Used only while the light has no
+            radii (<see cref="P:PixlPunkt.Core.Voxel.VoxelRenderer.RenderOptions.LightFalloffEnd"/> is 0); see <see cref="T:PixlPunkt.Core.Voxel.VoxelLightFalloff"/>.
+            </summary>
+        </member>
+        <member name="P:PixlPunkt.Core.Voxel.VoxelRenderer.RenderOptions.LightFalloffStart">
+            <summary>The light is at full strength out to this distance (voxel units).</summary>
+        </member>
+        <member name="P:PixlPunkt.Core.Voxel.VoxelRenderer.RenderOptions.LightFalloffEnd">
+            <summary>The light is gone from this distance on (voxel units). 0 = no radii: the old curve.</summary>
         </member>
         <member name="P:PixlPunkt.Core.Voxel.VoxelRenderer.RenderOptions.LightCastShadows">
             <summary>Enable hard voxel cast shadows for the point light.</summary>
@@ -29935,6 +30258,13 @@
             <summary>
             Projects a world point to screen space using the camera frustum directly
             (matching the reference SkiaVoxelRenderer projection).
+            </summary>
+        </member>
+        <member name="M:PixlPunkt.Core.Voxel.VoxelRenderer.WantsLightInk(System.Byte,System.Byte,System.Byte)">
+            <summary>
+            True when white stands out more than black against this color: the same contrast
+            test as <c>ColorUtil.HighContrastInk</c>, which the brush outline uses on the pixel
+            canvas, done from a table because it runs for every grid pixel of every frame.
             </summary>
         </member>
         <member name="T:PixlPunkt.Core.Voxel.VoxelVolume">
@@ -30879,25 +31209,69 @@
             GetBindingConnector(int connectionId, object target)
             </summary>
         </member>
-        <member name="P:PixlPunkt.UI.CanvasArea.DocumentWindow.Workspace">
+        <member name="T:PixlPunkt.UI.CanvasArea.DocumentTabWindow">
             <summary>
-            The whole document workspace (canvas, voxel workspace, glyph pane), when this window
-            was given the document to itself; null when it shows the canvas alone.
+            A document tab, out of the tab strip and in a window of its own.
+            </summary>
+            <remarks>
+            <para>
+            The tab's <see cref="T:PixlPunkt.UI.CanvasArea.DocumentWorkspaceHost"/> is MOVED here, not rebuilt: the canvas, the
+            voxel workspace, the zoom, the camera, the pane layout and the history are the ones the
+            tab had. Closing the window does not close the document. It hands the workspace back and
+            the main window puts it in the tab strip again, which is also why there is no save prompt
+            here: nothing is being closed.
+            </para>
+            <para>
+            Until 26 Dec 2026 a popped-out tab went into a <see cref="T:PixlPunkt.UI.CanvasArea.DocumentWindow"/> with a canvas
+            host of its own, a menu bar and an undo strip. Closing that window dropped the document
+            without asking, and none of the main window's shortcuts reached it. The window is bare
+            now, like the popped-out voxel workspace, and the main window treats the document in it
+            as the current one while it is being worked in.
+            </para>
+            </remarks>
+        </member>
+        <member name="P:PixlPunkt.UI.CanvasArea.DocumentTabWindow.Workspace">
+            <summary>The tab's workspace, living here for now.</summary>
+        </member>
+        <member name="P:PixlPunkt.UI.CanvasArea.DocumentTabWindow.KeyRoot">
+            <summary>The element key events are read from, for the main window's shortcut handling.</summary>
+        </member>
+        <member name="E:PixlPunkt.UI.CanvasArea.DocumentTabWindow.Entered">
+            <summary>Raised when the window is clicked into or otherwise brought forward.</summary>
+        </member>
+        <member name="M:PixlPunkt.UI.CanvasArea.DocumentTabWindow.#ctor(PixlPunkt.UI.CanvasArea.DocumentWorkspaceHost,System.String,System.Action{PixlPunkt.UI.CanvasArea.DocumentTabWindow})">
+            <param name="workspace">The workspace to hold. It must already be out of its tab.</param>
+            <param name="title">The window title: the document's name.</param>
+            <param name="onClosed">Called after the workspace has been released, to dock it again.</param>
+        </member>
+        <member name="M:PixlPunkt.UI.CanvasArea.DocumentTabWindow.IsComingForward(Microsoft.UI.Xaml.WindowActivatedEventArgs)">
+            <summary>
+            True for an activation, false for a deactivation. Read by name because the enum is a
+            different type on each target (Microsoft.UI.Xaml's on Windows, Windows.UI.Core's
+            under Uno Skia) and both call the member Deactivated.
             </summary>
         </member>
-        <member name="M:PixlPunkt.UI.CanvasArea.DocumentWindow.#ctor(PixlPunkt.Core.Document.CanvasDocument,PixlPunkt.Core.Palette.PaletteService,PixlPunkt.Core.Tools.ToolState,System.Boolean)">
-            <param name="doc">The document this window shows.</param>
-            <param name="palette">The app's palette, shared with the main window.</param>
-            <param name="toolState">The app's tool state, shared with the main window.</param>
-            <param name="wholeWorkspace">
-            True when the document's tab has been moved out into this window ("Open in New
-            Window"): the window then holds everything the tab held, the voxel workspace
-            included. It used to hold a bare canvas whatever the document was, so a volumetric
-            document lost its voxel half the moment its tab was popped out. False for a second
-            view of a document that still has its tab ("Duplicate in New Window"): that stays the
-            canvas alone, because two voxel workspaces on one model do not keep each other's
-            picture up to date.
-            </param>
+        <member name="M:PixlPunkt.UI.CanvasArea.DocumentTabWindow.InitializeComponent">
+            <summary>
+            InitializeComponent()
+            </summary>
+        </member>
+        <member name="M:PixlPunkt.UI.CanvasArea.DocumentTabWindow.Connect(System.Int32,System.Object)">
+            <summary>
+            Connect()
+            </summary>
+        </member>
+        <member name="M:PixlPunkt.UI.CanvasArea.DocumentTabWindow.GetBindingConnector(System.Int32,System.Object)">
+            <summary>
+            GetBindingConnector(int connectionId, object target)
+            </summary>
+        </member>
+        <member name="M:PixlPunkt.UI.CanvasArea.DocumentWindow.#ctor(PixlPunkt.Core.Document.CanvasDocument,PixlPunkt.Core.Palette.PaletteService,PixlPunkt.Core.Tools.ToolState)">
+            <summary>
+            A second view of a document that keeps its tab ("Duplicate in New Window"): the canvas
+            alone, with a host of its own. A tab that is itself moved out of the strip goes into a
+            <see cref="T:PixlPunkt.UI.CanvasArea.DocumentTabWindow"/> instead, which takes the tab's own workspace with it.
+            </summary>
         </member>
         <member name="M:PixlPunkt.UI.CanvasArea.DocumentWindow.InitializeComponent">
             <summary>
@@ -30963,6 +31337,12 @@
             Moves the canvas into its own window (or brings that window forward), leaving the
             voxel workspace the tab. The mirror of <see cref="M:PixlPunkt.UI.CanvasArea.DocumentWorkspaceHost.PopOutVoxelPane(Microsoft.UI.Xaml.Window)"/>; closing the
             window docks the canvas again.
+            </summary>
+        </member>
+        <member name="M:PixlPunkt.UI.CanvasArea.DocumentWorkspaceHost.AdoptedByMainWindow(Microsoft.UI.Xaml.Window)">
+            <summary>
+            A pane in a window of its own is still this document: the main window gives its window
+            the app's shortcuts and makes the document current when the window comes forward.
             </summary>
         </member>
         <member name="M:PixlPunkt.UI.CanvasArea.DocumentWorkspaceHost.DockCanvasPane">
@@ -36030,8 +36410,43 @@
         </member>
         <member name="M:PixlPunkt.UI.Helpers.WindowHost.FitToContent(Microsoft.UI.Xaml.Window,Microsoft.UI.Xaml.FrameworkElement,System.Double,System.Double,System.Double)">
             <summary>
-            Sizes window content to fit and resizes the window to match.
+            Sizes window content to fit and resizes the window to match, never larger than
+            <paramref name="maxScreenFraction"/> of the screen the window is on, and never left
+            hanging off the edge of it.
             </summary>
+            <remarks>
+            Until 27 Dec 2026 <paramref name="maxScreenFraction"/> was accepted and ignored: the
+            content was measured with no limit, the root was pinned to that height and the window
+            made that tall. The Settings window's General page grew past the height of a 1080
+            screen, and its Save / Cancel / Apply footer went off the bottom of the monitor where
+            nothing could reach it. Capped, the root is pinned to what fits, so a page that is
+            too tall scrolls inside its own ScrollViewer and the footer stays where it is.
+            </remarks>
+        </member>
+        <member name="M:PixlPunkt.UI.Helpers.WindowHost.FitToWorkArea(System.Double,System.Double,System.Int32,System.Int32,System.Double,System.Double,System.Int32,System.Int32)">
+            <summary>
+            The content size (in DIPs) that fits a screen: no more than
+            <paramref name="maxScreenFraction"/> of the work area once the window's chrome and the
+            display scale are taken off. A size that already fits comes back unchanged.
+            </summary>
+            <param name="contentWidth">Wanted content width, DIPs.</param>
+            <param name="contentHeight">Wanted content height, DIPs.</param>
+            <param name="workAreaWidth">The screen's work area width, physical pixels.</param>
+            <param name="workAreaHeight">The screen's work area height, physical pixels.</param>
+            <param name="scale">Physical pixels per DIP on that screen.</param>
+            <param name="maxScreenFraction">How much of the work area the window may take, 0 to 1.</param>
+            <param name="chromeWidth">Window chrome added to the width, physical pixels.</param>
+            <param name="chromeHeight">Window chrome added to the height, physical pixels.</param>
+        </member>
+        <member name="M:PixlPunkt.UI.Helpers.WindowHost.KeepOnScreen(System.Int32,System.Int32,System.Int32,System.Int32)">
+            <summary>
+            Where a window edge has to start for the window to lie inside a screen along one axis:
+            where it is if it fits there, otherwise pulled back so its far edge is on the screen
+            (and never before the screen's near edge).
+            </summary>
+        </member>
+        <member name="M:PixlPunkt.UI.Helpers.WindowHost.TryGetWorkArea(Microsoft.UI.Xaml.Window,Windows.Graphics.RectInt32@)">
+            <summary>The work area (physical pixels) of the screen the window is on, where the platform can say.</summary>
         </member>
         <member name="M:PixlPunkt.UI.Helpers.WindowHost.FitToContentAfterLayout(Microsoft.UI.Xaml.Window,Microsoft.UI.Xaml.FrameworkElement,System.Double,System.Double,System.Double)">
             <summary>
@@ -37341,6 +37756,27 @@
             Builds dynamic menus for plugin-provided import/export handlers.
             </summary>
             <summary>
+            Document tabs that have been popped out into windows of their own, and the one rule that
+            makes them (and the pane pop-outs) full citizens: the document last clicked into is the
+            current one, wherever it is sitting.
+            </summary>
+            <remarks>
+            26 Dec 2026, Chad: "closing a popped out tab closes the document, doesnt ask to save and
+            cant take keyboard shortcuts for tool swaps ... popped out tabs should look more like the
+            way the voxel standalone one is, and closing a undocked(popped out tab) redocks it. and
+            then a way to figure out the getting shortcuts in the popped window."
+            <list type="bullet">
+            <item>A tab moves out WHOLE (<see cref="T:PixlPunkt.UI.CanvasArea.DocumentTabWindow"/>): the same workspace object,
+            so nothing about the view is lost, into a window with nothing else in it.</item>
+            <item>Closing that window docks the tab again. The document is never closed from there,
+            so there is nothing to ask about saving.</item>
+            <item>Keys pressed in any pop-out are handed to the main window's own key handler
+            (<see cref="M:PixlPunkt.UI.PixlPunktMainWindow.ForwardKeysFrom(Microsoft.UI.Xaml.FrameworkElement)"/>), and the document in the pop-out is made the current one
+            when it is clicked into (<see cref="M:PixlPunkt.UI.PixlPunktMainWindow.MakeDocumentCurrent(PixlPunkt.UI.CanvasArea.DocumentWorkspaceHost)"/>), so tool shortcuts, undo,
+            save, the menus and the Layers / History / Tiles panels all work on it.</item>
+            </list>
+            </remarks>
+            <summary>
             Partial class for reference image menu commands and operations.
             </summary>
             <summary>
@@ -37576,6 +38012,47 @@
             Converts a byte[] pixel buffer (BGRA) to uint[] format.
             </summary>
         </member>
+        <member name="F:PixlPunkt.UI.PixlPunktMainWindow._forwardedKeyRoot">
+            <summary>
+            The XamlRoot a forwarded key came from, while it is being handled: "is a text box
+            focused?" has to be asked of the window the key was typed in, not of this one.
+            </summary>
+        </member>
+        <member name="M:PixlPunkt.UI.PixlPunktMainWindow.AllOpenDocumentHosts">
+            <summary>Every open document's canvas host: the tabs, then the popped-out tabs.</summary>
+        </member>
+        <member name="M:PixlPunkt.UI.PixlPunktMainWindow.AllOpenDocumentWorkspaces">
+            <summary>Every open document's workspace: the tabs, then the popped-out tabs.</summary>
+        </member>
+        <member name="M:PixlPunkt.UI.PixlPunktMainWindow.OpenTabWindow(PixlPunkt.Core.Document.CanvasDocument,PixlPunkt.UI.CanvasArea.DocumentWorkspaceHost)">
+            <summary>
+            Puts a workspace that has just left its tab into a window of its own. If the window
+            cannot take it, the workspace goes straight back into the tab strip: a document is
+            never left with nowhere to be.
+            </summary>
+        </member>
+        <member name="M:PixlPunkt.UI.PixlPunktMainWindow.MakeDocumentCurrent(PixlPunkt.UI.CanvasArea.DocumentWorkspaceHost)">
+            <summary>
+            Makes a document the current one: the one the panels show and the menus and shortcuts
+            act on. Called when its canvas or voxel workspace is clicked into, or the window it is
+            in comes forward. A document in a tab is made current by selecting its tab.
+            </summary>
+        </member>
+        <member name="M:PixlPunkt.UI.PixlPunktMainWindow.AdoptPaneWindow(Microsoft.UI.Xaml.Window,PixlPunkt.UI.CanvasArea.DocumentWorkspaceHost)">
+            <summary>
+            A pane pulled out of a tab (the canvas alone, or the voxel workspace alone) is still
+            that tab's document: keys typed in its window are this window's shortcuts, and
+            bringing it forward makes its document the current one.
+            </summary>
+        </member>
+        <member name="M:PixlPunkt.UI.PixlPunktMainWindow.ForwardKeysFrom(Microsoft.UI.Xaml.FrameworkElement)">
+            <summary>
+            Hands the keys that reach <paramref name="root"/> unhandled to this window's own key
+            handling, so a pop-out has every shortcut the main window has (tool swaps, undo and
+            redo, save, space to pan, the selection keys). Whatever the pop-out's own controls
+            handle first stays theirs, exactly as it does inside a tab.
+            </summary>
+        </member>
         <member name="M:PixlPunkt.UI.PixlPunktMainWindow.OpenDocumentPathAsync(System.String)">
             <summary>
             Opens a document from a path. Used by the shell when a file is double-clicked and by
@@ -37694,14 +38171,24 @@
             Steps the animation forward one frame.
             </summary>
         </member>
-        <member name="M:PixlPunkt.UI.PixlPunktMainWindow.OpenDocInWindow(PixlPunkt.Core.Document.CanvasDocument,System.Boolean)">
-            <summary>Opens a document in a window of its own, or brings its window forward.</summary>
-            <param name="doc">The document to show.</param>
-            <param name="wholeWorkspace">
-            True when the document's tab is being moved into the window, so the window gets
-            everything the tab had (the voxel workspace too). False for a second view of a
-            document that keeps its tab: the canvas alone.
+        <member name="M:PixlPunkt.UI.PixlPunktMainWindow.MakeTab(PixlPunkt.Core.Document.CanvasDocument,PixlPunkt.UI.CanvasArea.DocumentWorkspaceHost)">
+            <param name="doc">The document the tab is for.</param>
+            <param name="existing">
+            The workspace to put in the tab when the document already has one: a popped-out tab
+            coming back (<see cref="M:PixlPunkt.UI.PixlPunktMainWindow.DockWorkspaceAsTab(PixlPunkt.Core.Document.CanvasDocument,PixlPunkt.UI.CanvasArea.DocumentWorkspaceHost)"/>). Null builds a new workspace.
             </param>
+        </member>
+        <member name="M:PixlPunkt.UI.PixlPunktMainWindow.OpenDocInWindow(PixlPunkt.Core.Document.CanvasDocument)">
+            <summary>
+            Opens a second view of a document that keeps its tab (the canvas alone), or brings
+            that window forward. Moving the tab itself out is <see cref="M:PixlPunkt.UI.PixlPunktMainWindow.DetachTabToWindow(Microsoft.UI.Xaml.Controls.TabViewItem,PixlPunkt.Core.Document.CanvasDocument)"/>.
+            </summary>
+        </member>
+        <member name="M:PixlPunkt.UI.PixlPunktMainWindow.DetachTabToWindow(Microsoft.UI.Xaml.Controls.TabViewItem,PixlPunkt.Core.Document.CanvasDocument)">
+            <summary>
+            Moves a tab out of the strip into a window of its own, taking the tab's own workspace
+            with it. Closing that window brings it back (see PixlPunktMainWindow.PoppedTabs.cs).
+            </summary>
         </member>
         <member name="M:PixlPunkt.UI.PixlPunktMainWindow.ShowNewCanvasDialogAsync">
             <summary>
@@ -37850,6 +38337,9 @@
             Called when the user interacts with the canvas.
             Clears animation panel focus so keyboard shortcuts control pan/selection.
             </summary>
+        </member>
+        <member name="M:PixlPunkt.UI.PixlPunktMainWindow.GetActiveDocumentWorkspaceHost">
+            <summary>The current document's workspace: a popped-out tab's when that is the one being worked in.</summary>
         </member>
         <member name="M:PixlPunkt.UI.PixlPunktMainWindow.BuildAdvancedTemplatesMenu">
             <summary>
@@ -38013,6 +38503,23 @@
             Enables or disables auto-swapping of the global tool rail to voxel tools
             when the active document has an active voxel pane.
             </summary>
+        </member>
+        <member name="M:PixlPunkt.UI.PixlPunktMainWindow.ApplyVoxelToolStripVisibility">
+            <summary>
+            The strip of tool buttons over each voxel viewport is hidden while this window's own
+            rail carries the voxel tools (the swap is on and the voxel pane is here in a tab), and
+            shown where it is the only rail there is: with the swap off, or on a voxel workspace
+            popped out into its own window, which this window's rail does not follow.
+            </summary>
+        </member>
+        <member name="M:PixlPunkt.UI.PixlPunktMainWindow.TryHandleToolShortcutForVoxel(Windows.System.VirtualKey,System.Boolean,System.Boolean,System.Boolean)">
+            <summary>
+            While the voxel side is the one being worked in, a pixel tool's shortcut picks that
+            tool's voxel counterpart (B the face-paint brush, G the face bucket, and so on, from
+            whatever the pixel tools are bound to). A pixel tool with no voxel counterpart is
+            swallowed: selecting a pixel tool nobody can see would be worse than doing nothing.
+            </summary>
+            <returns>True when the key was a tool shortcut and has been dealt with.</returns>
         </member>
         <member name="M:PixlPunkt.UI.PixlPunktMainWindow.SetupMergedTitleBar">
             <summary>
@@ -38767,13 +39274,30 @@
         </member>
         <member name="T:PixlPunkt.UI.Voxel.Tools.VoxelToolOptionsBar">
             <summary>
-            Minimal voxel tool options host using the shared <see cref="T:PixlPunkt.UI.Tools.ToolOptionFactory"/>.
+            The active voxel tool's options, laid out like the pixel <see cref="T:PixlPunkt.UI.Tools.ToolOptionsBar"/> it
+            takes the place of in the strip across the top of the window: the tool's icon in its box,
+            then its options in a row, built by the shared <see cref="T:PixlPunkt.UI.Tools.ToolOptionFactory"/>.
             </summary>
+            <remarks>
+            Until 28 Dec 2026 this was a vertical block with a title that nothing ever put on screen,
+            so no voxel tool's options could be seen or set. Chad, over a screenshot of the top strip:
+            "no tool options appear in the tool option bar".
+            </remarks>
+        </member>
+        <member name="M:PixlPunkt.UI.Voxel.Tools.VoxelToolOptionsBar.OtherOptionsSignature(System.Collections.Generic.List{PixlPunkt.PluginSdk.Settings.IToolOption})">
+            <summary>The values of the options that are not sliders or number boxes, as one string to compare.</summary>
         </member>
         <member name="T:PixlPunkt.UI.Voxel.Tools.VoxelToolRail">
             <summary>
             Voxel tool rail driven by <see cref="T:PixlPunkt.Core.Voxel.Tools.VoxelToolState"/>.
             </summary>
+            <remarks>
+            Two shapes. Vertical, it is the left-hand rail in voxel mode and is laid out like the pixel
+            rail it stands in for: the colour swatches, then Utility, Selection, Brush and Lighting,
+            each a labelled block of buttons two to a row, from <see cref="T:PixlPunkt.Core.Voxel.Tools.VoxelToolRailLayout"/>.
+            Horizontal, it is the strip across the top of the voxel viewport: every registered tool
+            in a row, as it always was.
+            </remarks>
         </member>
         <member name="P:PixlPunkt.UI.Voxel.Tools.VoxelToolRail.Orientation">
             <summary>
@@ -38784,6 +39308,54 @@
             <summary>
             Gets or sets whether labels are shown next to icons.
             </summary>
+        </member>
+        <member name="P:PixlPunkt.UI.Voxel.Tools.VoxelToolRail.Palette">
+            <summary>
+            The app's palette. With it, the vertical rail carries the same foreground / background
+            swatches the pixel rail does, at the top.
+            </summary>
+        </member>
+        <member name="P:PixlPunkt.UI.Voxel.Tools.VoxelToolRail.HostRail">
+            <summary>
+            The pixel rail, which the swatches ask about brush opacity so a colour picked here
+            behaves as one picked there.
+            </summary>
+        </member>
+        <member name="M:PixlPunkt.UI.Voxel.Tools.VoxelToolRail.Activate(PixlPunkt.Core.Voxel.Tools.VoxelToolState,Microsoft.UI.Xaml.Controls.Primitives.ToggleButton)">
+            <summary>
+            Makes the button's tool the active one. Clicking the tool that is already active
+            leaves it active and lit: a toggle button would otherwise switch itself off.
+            </summary>
+        </member>
+        <member name="T:PixlPunkt.UI.Voxel.Tools.VoxelToolRail.Entry">
+            <summary>One button to lay out: a place from the table, or a plug-in's tool.</summary>
+        </member>
+        <member name="M:PixlPunkt.UI.Voxel.Tools.VoxelToolRail.Entry.#ctor(System.String,System.String,System.String,System.String)">
+            <summary>One button to lay out: a place from the table, or a plug-in's tool.</summary>
+        </member>
+        <member name="M:PixlPunkt.UI.Voxel.Tools.VoxelToolRail.GetSwatchCard">
+            <summary>The swatches in their card, as on the pixel rail. Made once and kept across rebuilds.</summary>
+        </member>
+        <member name="M:PixlPunkt.UI.Voxel.Tools.VoxelToolRail.FromXaml(System.String)">
+            <summary>
+            Loads a scrap of XAML. Used for the pieces that take a theme brush: one fetched in
+            code is fixed at whatever the theme was, and one named in XAML follows the theme.
+            </summary>
+        </member>
+        <member name="M:PixlPunkt.UI.Voxel.Tools.VoxelToolRail.CreateToolIcon(System.String,System.String)">
+            <summary>
+            The icon a voxel tool wears on the rail, for anything else that shows the active tool
+            (the options bar): its pixel twin's icon where it has one, its own otherwise.
+            </summary>
+        </member>
+        <member name="M:PixlPunkt.UI.Voxel.Tools.VoxelToolRail.GetPlannedVisual(System.String)">
+            <summary>Stand-in icons for the tools still to come that have no pixel counterpart.</summary>
+        </member>
+        <member name="M:PixlPunkt.UI.Voxel.Tools.VoxelToolRail.GetToolTip(System.String,System.String)">
+            <summary>The tool's name, and under it what its modifiers do, for the ones that have any.</summary>
+        </member>
+        <member name="M:PixlPunkt.UI.Voxel.Tools.VoxelToolRail.TwinIcon(System.String,FluentIcons.Common.Icon)">
+            <summary>The icon of the pixel tool a voxel tool is the counterpart of, on the strip as on the rail.</summary>
         </member>
         <member name="T:PixlPunkt.UI.Voxel.VoxelImageExporter">
             <summary>
@@ -38937,6 +39509,16 @@
             Gets the current color tolerance value, or -1 if color linking is disabled.
             </summary>
         </member>
+        <member name="F:PixlPunkt.UI.Voxel.VoxelWorkspaceControl.MinFalloffEnd">
+            <summary>The smallest end radius a light with radii may have, in voxels (0 would mean "none").</summary>
+        </member>
+        <member name="M:PixlPunkt.UI.Voxel.VoxelWorkspaceControl.FalloffBoxTyped(Microsoft.UI.Xaml.Controls.Slider,System.Double)">
+            <summary>
+            A radius typed into the box. The box goes further than the slider does (a big model
+            wants a big radius, and a slider that long could not be set finely), so the slider is
+            stretched to hold the number instead of clipping it.
+            </summary>
+        </member>
         <member name="P:PixlPunkt.UI.Voxel.VoxelWorkspaceControl.CanUndoVoxelEdits">
             <summary>True when the next undo step on the document's history is a voxel edit.</summary>
         </member>
@@ -38948,6 +39530,56 @@
             Undoes the top history item if it is a voxel edit. Returns false when it is a canvas
             item, which the caller should route to the canvas host instead.
             </summary>
+        </member>
+        <member name="M:PixlPunkt.UI.Voxel.VoxelWorkspaceControl.PaintWholeVoxelFromTool(System.Int32,System.Int32,System.Int32,System.UInt32)">
+            <summary>
+            Paints all six faces of one voxel (the face-paint brush with Shift held), as one undo
+            step. Faces already that colour are left alone; a voxel already that colour all over
+            leaves nothing in the history.
+            </summary>
+        </member>
+        <member name="M:PixlPunkt.UI.Voxel.VoxelWorkspaceControl.FillFacesFromTool(System.Collections.Generic.IReadOnlyList{PixlPunkt.Core.Voxel.Editing.VoxelFaceRef},System.UInt32)">
+            <summary>
+            Sets many faces to one colour as one undo step (the bucket). The model is written in
+            one go by the edit engine and redrawn once; the per-face overrides that survive a
+            rebuild from the tiles are written in one pass beside it.
+            </summary>
+            <returns>How many faces changed.</returns>
+        </member>
+        <member name="M:PixlPunkt.UI.Voxel.VoxelWorkspaceControl.WriteFaceOverrides(PixlPunkt.Core.Document.VoxelPreviewDocumentState,System.Collections.Generic.IReadOnlyList{System.ValueTuple{PixlPunkt.Core.Voxel.Editing.VoxelFaceRef,System.Boolean,System.UInt32}})">
+            <summary>
+            Writes a batch of face overrides (set to a colour, or removed) in one pass. The
+            override list is searched end to end for every single write otherwise, which a fill
+            of a few thousand faces turns into millions of comparisons.
+            </summary>
+        </member>
+        <member name="M:PixlPunkt.UI.Voxel.VoxelWorkspaceControl.GetModelSphere(System.Numerics.Vector3@,System.Single@)">
+            <summary>The model as a ball: the middle of what is occupied, and how far its corners reach.</summary>
+        </member>
+        <member name="M:PixlPunkt.UI.Voxel.VoxelWorkspaceControl.GiveLegacyLightItsRadii">
+            <summary>
+            A light saved before it had radii (<c>LightFalloffEnd == 0</c>) is given the pair that
+            lights THIS model the way its old falloff number did, with its intensity scaled to
+            match where needed, so the file looks as it did and has rings to show for it.
+            </summary>
+        </member>
+        <member name="F:PixlPunkt.UI.Voxel.VoxelWorkspaceControl._showFalloffRings">
+            <summary>
+            Set when a lighting control or the light handle was the last thing touched, so the
+            rings are up while the light is being worked on and out of the way while painting.
+            </summary>
+        </member>
+        <member name="M:PixlPunkt.UI.Voxel.VoxelWorkspaceControl.UpdateLightFalloffRings">
+            <summary>
+            Draws where the light's fade starts and stops: for each of the two radii, three
+            circles round the light, one in each of the XY, YZ and XZ planes, which together read
+            as a ball from any angle. The start rings are solid, the end rings dashed.
+            </summary>
+            <remarks>
+            Chad, 27 Dec 2026, with a sketch of three rings making a sphere: "being able to see
+            where the falloff starts and stops (this was a thing i loved in maya that made lighting
+            soooo much easier)."
+            </remarks>
         </member>
         <member name="M:PixlPunkt.UI.Voxel.VoxelWorkspaceControl.PopulateTilePickers(System.Boolean)">
             <summary>
@@ -38986,6 +39618,22 @@
             Fills the buffer with the clear color.
             </summary>
         </member>
+        <member name="F:PixlPunkt.UI.Voxel.VoxelWorkspaceControl.RightClickSlopDip">
+            <summary>How far a right press may wander and still be a click, in DIPs. Past it, it is an orbit.</summary>
+        </member>
+        <member name="F:PixlPunkt.UI.Voxel.VoxelWorkspaceControl._rightClickSampleArmed">
+            <summary>A right press that has not moved yet: let go here and it samples; drag and it orbits.</summary>
+        </member>
+        <member name="M:PixlPunkt.UI.Voxel.VoxelWorkspaceControl.RightClickSamplesFor(System.String)">
+            <summary>
+            Whether a right-CLICK with this tool picks up the colour of the face under it, as the
+            right button does for every brush on the pixel canvas. The tools that lay down the
+            foreground colour do; a right-DRAG still orbits with any tool.
+            </summary>
+        </member>
+        <member name="M:PixlPunkt.UI.Voxel.VoxelWorkspaceControl.SampleFaceColorAtHostPoint(Windows.Foundation.Point)">
+            <summary>Makes the colour of the face under the pointer the foreground colour.</summary>
+        </member>
         <member name="M:PixlPunkt.UI.Voxel.VoxelWorkspaceControl.TryPickVoxelFaceAtHostPoint(Windows.Foundation.Point,PixlPunkt.Core.Voxel.VoxelVolume,PixlPunkt.UI.Voxel.VoxelWorkspaceControl.PickedVoxelFace@)">
             <summary>
             Picks against <paramref name="volume"/>, which need not be the one on screen: a create
@@ -39013,15 +39661,37 @@
             geometry on each step.
             </summary>
         </member>
+        <member name="F:PixlPunkt.UI.Voxel.VoxelWorkspaceControl.FacePainterMode.Fill">
+            <summary>The bucket: one click floods the clicked face's colour over the surface.</summary>
+        </member>
+        <member name="F:PixlPunkt.UI.Voxel.VoxelWorkspaceControl.FacePainterMode.Replace">
+            <summary>The replacer: faces of the background colour under the brush become the foreground colour.</summary>
+        </member>
         <member name="F:PixlPunkt.UI.Voxel.VoxelWorkspaceControl._lastStrokeVoxel">
             <summary>The voxel a select stroke last acted on, so holding still does not act again (a toggle would flicker).</summary>
         </member>
         <member name="M:PixlPunkt.UI.Voxel.VoxelWorkspaceControl.ShowSavedVoxelModel(PixlPunkt.Core.Voxel.VoxelVolume)">
             <summary>Puts the document's saved model on screen without regenerating it.</summary>
         </member>
+        <member name="M:PixlPunkt.UI.Voxel.VoxelWorkspaceControl.OnLightingToolSettingsChanged">
+            <summary>An option was changed in the tool options bar: apply it to the document's light.</summary>
+        </member>
+        <member name="M:PixlPunkt.UI.Voxel.VoxelWorkspaceControl.SyncLightingToolSettingsFromDocument">
+            <summary>The document's light changed (sidebar, handle, undo): show it in the tool's options.</summary>
+        </member>
         <member name="M:PixlPunkt.UI.Voxel.VoxelWorkspaceControl.SyncLightingControlsFromDocument">
             <summary>
             Pushes lighting state values from the document into the permanent lighting controls.
+            </summary>
+        </member>
+        <member name="M:PixlPunkt.UI.Voxel.VoxelWorkspaceControl.ReadRadius(Microsoft.UI.Xaml.Controls.NumberBox,System.Single)">
+            <summary>A falloff radius as its box has it (the box, not the slider, holds the whole range).</summary>
+        </member>
+        <member name="M:PixlPunkt.UI.Voxel.VoxelWorkspaceControl.SetViewportToolStripVisible(System.Boolean)">
+            <summary>
+            Shows or hides the strip of tool buttons across the top of the viewport. The main
+            window hides it while its own left-hand rail is carrying the voxel tools (two rails
+            for one set of tools); a voxel workspace in a window of its own keeps it.
             </summary>
         </member>
         <member name="M:PixlPunkt.UI.Voxel.VoxelWorkspaceControl.InitializeComponent">

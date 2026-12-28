@@ -13,6 +13,8 @@ namespace PixlPunkt.Core.Voxel.Tools
     {
         private static bool _registered;
         private static readonly VoxelLightingToolSettings LightingToolSettings = new();
+        private static readonly VoxelFillToolSettings FillToolSettings = new();
+        private static readonly VoxelReplacerToolSettings ReplacerToolSettings = new();
 
         public static void RegisterAll(IVoxelToolRegistry registry)
         {
@@ -25,9 +27,11 @@ namespace PixlPunkt.Core.Voxel.Tools
                 behavior: new BuiltInBehavior(VoxelToolIds.FaceDropper, VoxelToolInputPattern.Click, requiresFacePick: true)));
             registry.Register(new BuiltInRegistration(VoxelToolIds.FaceEraseOverride, "Face Erase", VoxelToolCategory.Face,
                 behavior: new BuiltInBehavior(VoxelToolIds.FaceEraseOverride, VoxelToolInputPattern.Click, modifiesVoxelData: true, requiresFacePick: true)));
-            registry.Register(new BuiltInRegistration(VoxelToolIds.VoxelCreate, "Voxel Create", VoxelToolCategory.Edit,
+            // "Voxel Add" and "Voxel Remove" on the rail since 27 Dec 2026 (Chad's toolbox); the ids
+            // keep their old names because saved state and shortcuts are keyed on them.
+            registry.Register(new BuiltInRegistration(VoxelToolIds.VoxelCreate, "Voxel Add", VoxelToolCategory.Edit,
                 behavior: new BuiltInBehavior(VoxelToolIds.VoxelCreate, VoxelToolInputPattern.Click, modifiesVoxelData: true, requiresFacePick: true)));
-            registry.Register(new BuiltInRegistration(VoxelToolIds.VoxelDelete, "Voxel Delete", VoxelToolCategory.Edit,
+            registry.Register(new BuiltInRegistration(VoxelToolIds.VoxelDelete, "Voxel Remove", VoxelToolCategory.Edit,
                 behavior: new BuiltInBehavior(VoxelToolIds.VoxelDelete, VoxelToolInputPattern.Click, modifiesVoxelData: true, requiresVoxelPick: true)));
             registry.Register(new BuiltInRegistration(VoxelToolIds.VoxelSelect, "Voxel Select", VoxelToolCategory.Edit,
                 behavior: new BuiltInBehavior(VoxelToolIds.VoxelSelect, VoxelToolInputPattern.Click, requiresVoxelPick: true)));
@@ -36,6 +40,18 @@ namespace PixlPunkt.Core.Voxel.Tools
             registry.Register(new BuiltInRegistration(VoxelToolIds.Lighting, "Lighting", VoxelToolCategory.Utility,
                 settings: LightingToolSettings,
                 behavior: new BuiltInBehavior(VoxelToolIds.Lighting, VoxelToolInputPattern.Utility)));
+            // The view tools: the viewport handles their drag and click itself, like the light's.
+            registry.Register(new BuiltInRegistration(VoxelToolIds.Pan, "Pan", VoxelToolCategory.Utility,
+                behavior: new BuiltInBehavior(VoxelToolIds.Pan, VoxelToolInputPattern.Utility)));
+            registry.Register(new BuiltInRegistration(VoxelToolIds.Zoom, "Zoom", VoxelToolCategory.Utility,
+                behavior: new BuiltInBehavior(VoxelToolIds.Zoom, VoxelToolInputPattern.Utility)));
+            // The bucket and the replacer: the pixel rail's, for faces.
+            registry.Register(new BuiltInRegistration(VoxelToolIds.FaceFill, "Fill", VoxelToolCategory.Face,
+                settings: FillToolSettings,
+                behavior: new BuiltInBehavior(VoxelToolIds.FaceFill, VoxelToolInputPattern.Click, modifiesVoxelData: true, requiresFacePick: true)));
+            registry.Register(new BuiltInRegistration(VoxelToolIds.FaceReplace, "Replacer", VoxelToolCategory.Face,
+                settings: ReplacerToolSettings,
+                behavior: new BuiltInBehavior(VoxelToolIds.FaceReplace, VoxelToolInputPattern.Stroke, modifiesVoxelData: true, requiresFacePick: true)));
 
             _registered = true;
         }

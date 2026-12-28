@@ -134,7 +134,15 @@ namespace PixlPunkt.PluginSdk.Voxel
         public uint ShadowColorBgra { get; set; } = 0xC0000000;
         public float ShadowStrength { get; set; } = 1f;
         public float Intensity { get; set; } = 1f;
+        /// <summary>
+        /// The old distance attenuation factor. Used only while <see cref="FalloffEnd"/> is 0
+        /// (a light saved before it had radii).
+        /// </summary>
         public float Falloff { get; set; } = 0.05f;
+        /// <summary>The light is at full strength out to this distance, in voxel units.</summary>
+        public float FalloffStart { get; set; }
+        /// <summary>The light is gone from this distance on, in voxel units. 0 = no radii yet.</summary>
+        public float FalloffEnd { get; set; }
         public bool CastShadows { get; set; }
 
         public VoxelLightingSettings Clone()
@@ -147,6 +155,8 @@ namespace PixlPunkt.PluginSdk.Voxel
                 ShadowStrength = ShadowStrength,
                 Intensity = Intensity,
                 Falloff = Falloff,
+                FalloffStart = FalloffStart,
+                FalloffEnd = FalloffEnd,
                 CastShadows = CastShadows,
             };
     }

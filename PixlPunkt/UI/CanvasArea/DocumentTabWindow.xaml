@@ -1,0 +1,10 @@
+<Window
+    x:Class="PixlPunkt.UI.CanvasArea.DocumentTabWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Title="Canvas">
+
+    <!-- Nothing but the tab's own workspace: no menu bar, no undo strip. The main window's
+         menus, panels and shortcuts work on whichever document was clicked into last. -->
+    <Grid x:Name="Root"/>
+</Window>

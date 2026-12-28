@@ -792,6 +792,22 @@ namespace PixlPunkt.Core.Tools
         /// <returns>True if a matching tool was found and activated; false otherwise.</returns>
         public bool TryActivateByShortcut(Windows.System.VirtualKey key, bool ctrl, bool shift, bool alt)
         {
+            string? toolId = FindToolIdByShortcut(key, ctrl, shift, alt);
+            if (toolId == null)
+                return false;
+
+            SetById(toolId);
+            return true;
+        }
+
+        /// <summary>
+        /// The tool a key combination is the shortcut of, without selecting it. The voxel side
+        /// asks this, so that a pixel tool's shortcut picks that tool's voxel counterpart while
+        /// the voxel workspace is the one being worked in.
+        /// </summary>
+        /// <returns>The tool id, or null when the keys are no tool's shortcut.</returns>
+        public string? FindToolIdByShortcut(Windows.System.VirtualKey key, bool ctrl, bool shift, bool alt)
+        {
             int keyCode = (int)key;
             var shortcutSettings = Core.Settings.ShortcutSettings.Instance;
 
@@ -801,8 +817,7 @@ namespace PixlPunkt.Core.Tools
                 var effectiveBinding = shortcutSettings.GetEffectiveBinding(id, settings.Shortcut);
                 if (effectiveBinding?.Matches(keyCode, ctrl, shift, alt) == true)
                 {
-                    SetById(id);
-                    return true;
+                    return id;
                 }
             }
 
@@ -822,12 +837,11 @@ namespace PixlPunkt.Core.Tools
 
                 if (effectiveBinding?.Matches(keyCode, ctrl, shift, alt) == true)
                 {
-                    SetById(registration.Id);
-                    return true;
+                    return registration.Id;
                 }
             }
 
-            return false;
+            return null;
         }
 
         // ════════════════════════════════════════════════════════════════════

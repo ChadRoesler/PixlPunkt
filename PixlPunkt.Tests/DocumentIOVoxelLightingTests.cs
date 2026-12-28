@@ -32,6 +32,8 @@ public sealed class DocumentIOVoxelLightingTests
             LightShadowStrength = 0.63f,
             LightIntensity = 2.35f,
             LightFalloff = 0.22f,
+            LightFalloffStart = 7.5f,
+            LightFalloffEnd = 31.25f,
             LightCastShadows = true,
             ToolOptionsSectionExpanded = false,
             FaceMappingSectionExpanded = true,
@@ -50,7 +52,9 @@ public sealed class DocumentIOVoxelLightingTests
         var roundTrip = new VoxelWorkspaceDocumentState();
         using (var br = new BinaryReader(ms, System.Text.Encoding.UTF8, leaveOpen: true))
         {
-            readMethod!.Invoke(null, [br, roundTrip, 21]);
+            // Read as the version the writer writes. This said 21 until v25 added the light's two
+            // radii to this block; it only worked because 22 to 24 had not touched the block.
+            readMethod!.Invoke(null, [br, roundTrip, 25]);
         }
 
         roundTrip.HasState.Should().BeTrue();
@@ -63,6 +67,8 @@ public sealed class DocumentIOVoxelLightingTests
         roundTrip.LightShadowStrength.Should().BeApproximately(0.63f, 0.0001f);
         roundTrip.LightIntensity.Should().BeApproximately(2.35f, 0.0001f);
         roundTrip.LightFalloff.Should().BeApproximately(0.22f, 0.0001f);
+        roundTrip.LightFalloffStart.Should().BeApproximately(7.5f, 0.0001f);
+        roundTrip.LightFalloffEnd.Should().BeApproximately(31.25f, 0.0001f);
         roundTrip.LightCastShadows.Should().BeTrue();
         roundTrip.ToolOptionsSectionExpanded.Should().BeFalse();
         roundTrip.FaceMappingSectionExpanded.Should().BeTrue();

@@ -223,6 +223,10 @@ namespace PixlPunkt.UI
                 VoxelGlobalToolRail.Orientation = Orientation.Vertical;
                 VoxelGlobalToolRail.ShowLabels = false;
                 VoxelGlobalToolRail.Visibility = Visibility.Collapsed;
+                // The same swatches the pixel rail carries, so the top of the rail does not change
+                // when the tools under it do.
+                VoxelGlobalToolRail.HostRail = ToolRail;
+                VoxelGlobalToolRail.Palette = _palette;
             }
             SetSwapGlobalToolRailWhenVoxelActive(AppSettings.Instance.SwapGlobalToolRailWhenVoxelPaneActive);
 
@@ -412,6 +416,8 @@ namespace PixlPunkt.UI
                         h.ReleaseViewTransformForTeardown();
                 foreach (var win in _docWindows.Values)
                     win.Host.ReleaseViewTransformForTeardown();
+                foreach (var win in _tabWindows.Values)
+                    win.Workspace.CanvasHost.ReleaseViewTransformForTeardown();
             }
             catch (Exception) { }
 
@@ -443,6 +449,21 @@ namespace PixlPunkt.UI
                 }
             }
             _docWindows.Clear();
+
+            // Popped-out tabs. Closing one normally docks it again; with the app going
+            // (_closingHandled is set by now) it just closes.
+            foreach (var win in _tabWindows.Values.ToList())
+            {
+                try
+                {
+                    win.Close();
+                }
+                catch (Exception ex)
+                {
+                    LoggingService.Warning("Failed to close a popped-out tab: {Error}", ex.Message);
+                }
+            }
+            _tabWindows.Clear();
         }
 
         /// <summary>
@@ -452,9 +473,9 @@ namespace PixlPunkt.UI
         {
             var dirtyDocs = new List<CanvasDocument>();
 
-            foreach (TabViewItem tab in DocsTab.TabItems)
+            foreach (var host in AllOpenDocumentHosts())    // the tabs and the popped-out tabs
             {
-                if (GetCanvasHostFromTab(tab) is CanvasViewHost host && host.Document.IsDirty)
+                if (host.Document.IsDirty)
                 {
                     dirtyDocs.Add(host.Document);
                 }
@@ -556,6 +577,56 @@ namespace PixlPunkt.UI
                 VoxelGlobalToolRail.Visibility = Visibility.Collapsed;
                 ToolRail.Visibility = Visibility.Visible;
             }
+
+            // The options bar goes with the rail: whichever set of tools the rail shows, the
+            // strip across the top shows the active one's options.
+            if (VoxelOptionsBar != null && OptionsBar != null)
+            {
+                bool voxelOptions = useVoxelRail && workspaceHost != null;
+                VoxelOptionsBar.ToolState = voxelOptions ? workspaceHost!.VoxelWorkspace.VoxelTools : null;
+                VoxelOptionsBar.Visibility = voxelOptions ? Visibility.Visible : Visibility.Collapsed;
+                OptionsBar.Visibility = voxelOptions ? Visibility.Collapsed : Visibility.Visible;
+            }
+
+            ApplyVoxelToolStripVisibility();
+        }
+
+        /// <summary>
+        /// The strip of tool buttons over each voxel viewport is hidden while this window's own
+        /// rail carries the voxel tools (the swap is on and the voxel pane is here in a tab), and
+        /// shown where it is the only rail there is: with the swap off, or on a voxel workspace
+        /// popped out into its own window, which this window's rail does not follow.
+        /// </summary>
+        private void ApplyVoxelToolStripVisibility()
+        {
+            foreach (var workspace in AllOpenDocumentWorkspaces())
+            {
+                bool railCarriesIt = _swapGlobalToolRailWhenVoxelPaneActive && !workspace.IsVoxelPanePoppedOut;
+                workspace.VoxelWorkspace.SetViewportToolStripVisible(!railCarriesIt);
+            }
+        }
+
+        /// <summary>
+        /// While the voxel side is the one being worked in, a pixel tool's shortcut picks that
+        /// tool's voxel counterpart (B the face-paint brush, G the face bucket, and so on, from
+        /// whatever the pixel tools are bound to). A pixel tool with no voxel counterpart is
+        /// swallowed: selecting a pixel tool nobody can see would be worse than doing nothing.
+        /// </summary>
+        /// <returns>True when the key was a tool shortcut and has been dealt with.</returns>
+        private bool TryHandleToolShortcutForVoxel(Windows.System.VirtualKey key, bool ctrl, bool shift, bool alt)
+        {
+            var workspaceHost = GetActiveDocumentWorkspaceHost();
+            if (workspaceHost is not { IsVoxelPaneActive: true })
+                return false;
+
+            string? pixelToolId = _toolState.FindToolIdByShortcut(key, ctrl, shift, alt);
+            if (pixelToolId == null)
+                return false;
+
+            string? voxelToolId = PixlPunkt.Core.Voxel.Tools.VoxelToolRailLayout.VoxelToolForPixelTool(pixelToolId);
+            if (voxelToolId != null)
+                workspaceHost.VoxelWorkspace.VoxelTools.SetActiveTool(voxelToolId);
+            return true;
         }
 
         // ─────────────────────────────────────────────────────────────
@@ -718,7 +789,8 @@ namespace PixlPunkt.UI
         /// </summary>
         private bool IsTextInputFocused()
         {
-            var focused = TryGetMainXamlRoot() is { } focusRoot ? FocusManager.GetFocusedElement(focusRoot) : null;
+            // A key forwarded from a pop-out is asked about in the window it was typed in.
+            var focused = (_forwardedKeyRoot ?? TryGetMainXamlRoot()) is { } focusRoot ? FocusManager.GetFocusedElement(focusRoot) : null;
             return focused switch
             {
                 TextBox => true,
@@ -735,7 +807,7 @@ namespace PixlPunkt.UI
         /// </summary>
         private bool IsKeyboardCapturingControlFocused()
         {
-            var focused = TryGetMainXamlRoot() is { } focusRoot ? FocusManager.GetFocusedElement(focusRoot) : null;
+            var focused = (_forwardedKeyRoot ?? TryGetMainXamlRoot()) is { } focusRoot ? FocusManager.GetFocusedElement(focusRoot) : null;
             return focused switch
             {
                 TextBox => true,

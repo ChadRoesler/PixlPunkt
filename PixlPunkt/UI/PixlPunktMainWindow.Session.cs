@@ -261,9 +261,11 @@ namespace PixlPunkt.UI
             _currentSession.Documents.Clear();
             _currentSession.CleanExit = false;
 
-            foreach (TabViewItem tab in DocsTab.TabItems)
+            // The tabs and the popped-out tabs: a document in a window of its own is still open,
+            // and a crash should bring it back like any other.
+            var selectedHost = GetCanvasHostFromTab(DocsTab.SelectedItem as TabViewItem);
+            foreach (var host in AllOpenDocumentHosts())
             {
-                if (GetCanvasHostFromTab(tab) is CanvasViewHost host)
                 {
                     var doc = host.Document;
                     var docPath = _documentPaths.TryGetValue(doc, out var p) ? p : null;
@@ -291,7 +293,7 @@ namespace PixlPunkt.UI
                         Name = doc.Name ?? "Untitled",
                         AutoSavePath = hasAutoSave ? autoSavePath : null,
                         IsDirty = doc.IsDirty,
-                        IsActive = tab == DocsTab.SelectedItem
+                        IsActive = ReferenceEquals(host, CurrentHost ?? selectedHost)
                     });
                 }
             }

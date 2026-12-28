@@ -25,10 +25,34 @@ namespace PixlPunkt.Core.Voxel.Tools
         public IVoxelToolRegistration? ActiveRegistration
             => _activeToolId != null ? _registry.GetById(_activeToolId) : null;
 
+        private readonly Dictionary<string, ToolSettingsBase> _ownSettings = [];
+
+        /// <summary>
+        /// Gives this state its own settings object for a tool, shown instead of the one the
+        /// tool was registered with. A registration's settings are shared by every open document;
+        /// the light is each document's own, so each voxel workspace brings its own here and the
+        /// options bar edits that document's light and nobody else's.
+        /// </summary>
+        public void UseOwnSettings(string toolId, ToolSettingsBase settings)
+        {
+            ArgumentNullException.ThrowIfNull(settings);
+            if (string.IsNullOrWhiteSpace(toolId)) return;
+
+            _ownSettings[toolId] = settings;
+            settings.Changed += () =>
+            {
+                if (_activeToolId == toolId)
+                    OptionsChanged?.Invoke();
+            };
+        }
+
         public ToolSettingsBase? ActiveSettings
         {
             get
             {
+                if (_activeToolId != null && _ownSettings.TryGetValue(_activeToolId, out var own))
+                    return own;
+
                 var settings = ActiveRegistration?.Settings;
                 if (settings == null || _activeToolId == null) return settings;
 

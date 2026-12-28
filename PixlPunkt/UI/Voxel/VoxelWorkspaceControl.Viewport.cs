@@ -165,6 +165,8 @@ namespace PixlPunkt.UI.Voxel
                         // without forcing users to position a perfect key light.
                         AmbientIntensity = 0.22f,
                         LightFalloff = ws?.LightFalloff ?? 0.05f,
+                        LightFalloffStart = ws?.LightFalloffStart ?? 0f,
+                        LightFalloffEnd = ws?.LightFalloffEnd ?? 0f,
                         LightCastShadows = ws?.LightCastShadows ?? false,
                         // In pixel preview we draw the backing grid as a separate 2D pass
                         // so it does not change the voxel rasterization path.
@@ -793,17 +795,23 @@ namespace PixlPunkt.UI.Voxel
         private bool IsFaceToolActive(string? toolId)
             => toolId == VoxelToolIds.FacePaint ||
                toolId == VoxelToolIds.FaceDropper ||
-               toolId == VoxelToolIds.FaceEraseOverride;
+               toolId == VoxelToolIds.FaceEraseOverride ||
+               toolId == VoxelToolIds.FaceFill ||
+               toolId == VoxelToolIds.FaceReplace;
 
         private static bool IsBuiltInVoxelTool(string? toolId)
             => toolId == VoxelToolIds.FacePaint ||
+               toolId == VoxelToolIds.FaceFill ||
+               toolId == VoxelToolIds.FaceReplace ||
                toolId == VoxelToolIds.FaceDropper ||
                toolId == VoxelToolIds.FaceEraseOverride ||
                toolId == VoxelToolIds.VoxelCreate ||
                toolId == VoxelToolIds.VoxelDelete ||
                toolId == VoxelToolIds.VoxelSelect ||
                toolId == VoxelToolIds.VoxelMove ||
-               toolId == VoxelToolIds.Lighting;
+               toolId == VoxelToolIds.Lighting ||
+               toolId == VoxelToolIds.Pan ||
+               toolId == VoxelToolIds.Zoom;
 
         private bool IsVoxelClickToolActive(string? toolId)
         {
@@ -886,11 +894,11 @@ namespace PixlPunkt.UI.Voxel
                     uint color = _palette?.Foreground ?? 0xFF000000;
                     if (_editEngine.CreateVoxel(tx, ty, tz, color))
                     {
-                        UpdateVoxelSelectionStatusText($"Created voxel @ ({tx},{ty},{tz}).");
+                        UpdateVoxelSelectionStatusText($"Added voxel @ ({tx},{ty},{tz}).");
                     }
                     else if (!continuousStroke)
                     {
-                        UpdateVoxelSelectionStatusText($"Create blocked @ ({tx},{ty},{tz}).");
+                        UpdateVoxelSelectionStatusText($"Add blocked @ ({tx},{ty},{tz}).");
                     }
                     return true;
                 }
@@ -899,11 +907,11 @@ namespace PixlPunkt.UI.Voxel
                 {
                     if (_editEngine.DeleteVoxel(picked.X, picked.Y, picked.Z))
                     {
-                        UpdateVoxelSelectionStatusText($"Deleted voxel @ ({picked.X},{picked.Y},{picked.Z}).");
+                        UpdateVoxelSelectionStatusText($"Removed voxel @ ({picked.X},{picked.Y},{picked.Z}).");
                     }
                     else if (!continuousStroke)
                     {
-                        UpdateVoxelSelectionStatusText($"Delete blocked @ ({picked.X},{picked.Y},{picked.Z}).");
+                        UpdateVoxelSelectionStatusText($"Remove blocked @ ({picked.X},{picked.Y},{picked.Z}).");
                     }
                     return true;
                 }
@@ -1028,6 +1036,8 @@ namespace PixlPunkt.UI.Voxel
             {
                 VoxelToolIds.FaceDropper => FacePainterMode.Sample,
                 VoxelToolIds.FaceEraseOverride => FacePainterMode.EraseOverride,
+                VoxelToolIds.FaceFill => FacePainterMode.Fill,
+                VoxelToolIds.FaceReplace => FacePainterMode.Replace,
                 _ => FacePainterMode.Paint,
             };
 
@@ -1036,7 +1046,12 @@ namespace PixlPunkt.UI.Voxel
                 case FacePainterMode.Paint:
                 {
                     uint color = _palette?.Foreground ?? 0xFF000000;
-                    SetFaceColorFromTool(picked.X, picked.Y, picked.Z, ToVoxelFace(picked.Face), color);
+                    // Shift paints the whole cube: all six faces of the voxel under the brush,
+                    // the hidden ones too, so it is one colour whatever is carved away later.
+                    if (IsKeyDown(VirtualKey.Shift))
+                        PaintWholeVoxelFromTool(picked.X, picked.Y, picked.Z, color);
+                    else
+                        SetFaceColorFromTool(picked.X, picked.Y, picked.Z, ToVoxelFace(picked.Face), color);
                     break;
                 }
 
@@ -1053,7 +1068,88 @@ namespace PixlPunkt.UI.Voxel
                     ClearFaceColorOverrideFromTool(picked.X, picked.Y, picked.Z, ToVoxelFace(picked.Face));
                     break;
                 }
+
+                case FacePainterMode.Fill:
+                {
+                    // One click, one fill: dragging on does not start another on every face it crosses.
+                    if (continuousStroke)
+                        break;
+
+                    var fill = _voxelToolState.ActiveRegistration?.Settings as VoxelFillToolSettings;
+                    var reached = VoxelFaceFlood.Collect(
+                        _lastVolume,
+                        new VoxelFaceRef(picked.X, picked.Y, picked.Z, picked.Face),
+                        fill?.Tolerance ?? 0,
+                        fill?.Contiguous ?? true,
+                        fill?.SamePlaneOnly ?? false);
+
+                    int filled = FillFacesFromTool(reached, _palette?.Foreground ?? 0xFF000000);
+                    UpdateVoxelSelectionStatusText(filled > 0
+                        ? $"Filled {filled} face{(filled == 1 ? "" : "s")}."
+                        : "Nothing to fill: those faces are already that colour.");
+                    break;
+                }
+
+                case FacePainterMode.Replace:
+                {
+                    // The pixel replacer, for faces: only a face in the background colour changes,
+                    // and only the face under the brush.
+                    var replacer = _voxelToolState.ActiveRegistration?.Settings as VoxelReplacerToolSettings;
+                    var faceColor = _lastVolume.GetFaceColor(picked.X, picked.Y, picked.Z, picked.Face);
+                    var target = RgbaFromPackedBgra(_palette?.Background ?? 0xFFFFFFFF);
+                    if (VoxelFaceFlood.Matches(faceColor, target, replacer?.Tolerance ?? 0, ignoreAlpha: true))
+                    {
+                        SetFaceColorFromTool(
+                            picked.X, picked.Y, picked.Z, ToVoxelFace(picked.Face),
+                            _palette?.Foreground ?? 0xFF000000);
+                    }
+                    break;
+                }
             }
+        }
+
+        // ════════════════════════════════════════════════════════════════════
+        // RIGHT-CLICK PICKS UP A COLOUR
+        // ════════════════════════════════════════════════════════════════════
+
+        /// <summary>How far a right press may wander and still be a click, in DIPs. Past it, it is an orbit.</summary>
+        private const double RightClickSlopDip = 4d;
+
+        /// <summary>A right press that has not moved yet: let go here and it samples; drag and it orbits.</summary>
+        private bool _rightClickSampleArmed;
+        private Windows.Foundation.Point _rightClickPressPos;
+
+        /// <summary>
+        /// Whether a right-CLICK with this tool picks up the colour of the face under it, as the
+        /// right button does for every brush on the pixel canvas. The tools that lay down the
+        /// foreground colour do; a right-DRAG still orbits with any tool.
+        /// </summary>
+        private bool RightClickSamplesFor(string? toolId)
+        {
+            if (string.IsNullOrWhiteSpace(toolId))
+                return false;
+            if (IsBuiltInVoxelTool(toolId))
+                return toolId == VoxelToolIds.FacePaint ||
+                       toolId == VoxelToolIds.FaceFill ||
+                       toolId == VoxelToolIds.FaceReplace ||
+                       toolId == VoxelToolIds.VoxelCreate;
+
+            var behavior = _voxelToolState.ActiveRegistration?.Behavior;
+            return behavior != null && !behavior.HandlesRightClick && !behavior.SuppressRmbSample && behavior.ModifiesVoxelData;
+        }
+
+        /// <summary>Makes the colour of the face under the pointer the foreground colour.</summary>
+        private bool SampleFaceColorAtHostPoint(Windows.Foundation.Point hostPoint)
+        {
+            if (_lastVolume == null || _lastVolume.OccupiedCount == 0)
+                return false;
+            if (!TryPickVoxelFaceAtHostPoint(hostPoint, out var picked))
+                return false;
+
+            uint color = PackedBgraFromRgba(_lastVolume.GetFaceColor(picked.X, picked.Y, picked.Z, picked.Face));
+            _palette?.SetForeground(color);
+            UpdateVoxelSelectionStatusText($"Picked up the colour of the face @ ({picked.X},{picked.Y},{picked.Z}).");
+            return true;
         }
 
         private bool TryPickVoxelFaceAtHostPoint(Windows.Foundation.Point hostPoint, out PickedVoxelFace picked)
@@ -1402,6 +1498,10 @@ namespace PixlPunkt.UI.Voxel
 
         private void UpdateLightHandleOverlay()
         {
+            // The falloff rings keep their own counsel about when to show: unlike the handle they
+            // have to stay up while a slider in the sidebar has the focus.
+            UpdateLightFalloffRings();
+
             if (LightHandleVisual == null)
                 return;
 
@@ -1721,16 +1821,34 @@ namespace PixlPunkt.UI.Voxel
             else if (props.IsLeftButtonPressed && TryBeginLightHandleDrag(point.Position))
             {
                 _pointerDragMode = PointerDragMode.LightHandle;
+                _showFalloffRings = true;           // moving the light: show where it reaches
+            }
+            else if (props.IsLeftButtonPressed && activeToolId == VoxelToolIds.Pan)
+            {
+                // The Pan tool: the left button does what the middle button always does.
+                _pointerDragMode = PointerDragMode.Pan;
+            }
+            else if (props.IsLeftButtonPressed && activeToolId == VoxelToolIds.Zoom)
+            {
+                // The Zoom tool: a click is one notch of the wheel, Alt-click one notch back.
+                AdjustZoomForCurrentMode(IsKeyDown(VirtualKey.Menu) ? -1f : 1f);
+                RenderViewport();
+                _pointerDragMode = PointerDragMode.None;
             }
             else if (forceOrbit)
             {
                 _pointerDragMode = PointerDragMode.Orbit;
                 _camera.BeginDrag();
+                // With a brush in hand a right press that goes nowhere is a colour pick, not an
+                // orbit: wait and see which this one is.
+                _rightClickSampleArmed = RightClickSamplesFor(activeToolId);
+                _rightClickPressPos = point.Position;
             }
             else if ((props.IsLeftButtonPressed || (props.IsRightButtonPressed && activeToolHandlesRightClick)) &&
                      canUseVoxelTool)
             {
                 _pointerDragMode = PointerDragMode.FacePaintStroke;
+                _showFalloffRings = false;          // back to work on the model: the rings get out of the way
                 TryApplyActiveVoxelToolAtHostPoint(point.Position, props, ToolPointerPhase.Pressed);
             }
             else
@@ -1767,6 +1885,20 @@ namespace PixlPunkt.UI.Voxel
 
             if (_pointerDragMode == PointerDragMode.Orbit && _camera.IsDragging)
             {
+                if (_rightClickSampleArmed)
+                {
+                    // Still within a click's wobble: do not turn the camera for it.
+                    double wanderX = pos.X - _rightClickPressPos.X, wanderY = pos.Y - _rightClickPressPos.Y;
+                    if ((wanderX * wanderX) + (wanderY * wanderY) < RightClickSlopDip * RightClickSlopDip)
+                    {
+                        e.Handled = true;
+                        return;
+                    }
+                    _rightClickSampleArmed = false;     // it is a drag: orbit from here on
+                    dx = (float)(pos.X - _lastPointerPos.X);
+                    dy = (float)(pos.Y - _lastPointerPos.Y);
+                }
+
                 _lastPointerPos = pos;
                 _camera.UpdateDrag(dx, dy);
                 RenderViewport();
@@ -1841,6 +1973,9 @@ namespace PixlPunkt.UI.Voxel
             if (_pointerDragMode == PointerDragMode.Orbit)
             {
                 _camera.EndDrag();
+                // A right press that never became a drag: pick up the colour under it.
+                if (_rightClickSampleArmed && inputTarget != null)
+                    SampleFaceColorAtHostPoint(e.GetCurrentPoint(inputTarget).Position);
             }
             else if (_pointerDragMode == PointerDragMode.Pan)
             {
@@ -1852,6 +1987,7 @@ namespace PixlPunkt.UI.Voxel
             }
 
             _pointerDragMode = PointerDragMode.None;
+            _rightClickSampleArmed = false;
             _lastStrokePaintFace = null;
             _voxelStrokeVolume = null;
             _lastStrokeVoxel = null;

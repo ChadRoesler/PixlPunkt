@@ -374,8 +374,18 @@ namespace PixlPunkt.UI.Helpers
         // ════════════════════════════════════════════════════════════════════
 
         /// <summary>
-        /// Sizes window content to fit and resizes the window to match.
+        /// Sizes window content to fit and resizes the window to match, never larger than
+        /// <paramref name="maxScreenFraction"/> of the screen the window is on, and never left
+        /// hanging off the edge of it.
         /// </summary>
+        /// <remarks>
+        /// Until 27 Dec 2026 <paramref name="maxScreenFraction"/> was accepted and ignored: the
+        /// content was measured with no limit, the root was pinned to that height and the window
+        /// made that tall. The Settings window's General page grew past the height of a 1080
+        /// screen, and its Save / Cancel / Apply footer went off the bottom of the monitor where
+        /// nothing could reach it. Capped, the root is pinned to what fits, so a page that is
+        /// too tall scrolls inside its own ScrollViewer and the footer stays where it is.
+        /// </remarks>
         public static Window FitToContent(
             Window window,
             FrameworkElement root,
@@ -386,8 +396,31 @@ namespace PixlPunkt.UI.Helpers
             root.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
             var desired = root.DesiredSize;
 
+            // Window chrome, approximate: different platforms have different chrome sizes.
+            const int chromeHeight = 32; // Title bar height
+            const int chromeBorder = 2;  // Window border
+
+            // Content is laid out in DIPs; the window is sized and placed in physical pixels.
+            double scale = 1.0;
+            try { scale = root.XamlRoot?.RasterizationScale ?? 1.0; } catch { }
+            if (!(scale > 0)) scale = 1.0;
+
             double contentWidth = Math.Max(minWidth, desired.Width);
             double contentHeight = Math.Max(minHeight, desired.Height);
+
+            Windows.Graphics.RectInt32 workArea = default;
+            bool haveWorkArea = TryGetWorkArea(window, out workArea);
+            if (haveWorkArea)
+            {
+                // The screen wins over the minimum: a window that does not fit is no use at any size.
+                var fit = FitToWorkArea(
+                    contentWidth, contentHeight,
+                    workArea.Width, workArea.Height,
+                    scale, maxScreenFraction,
+                    chromeWidth: chromeBorder * 2, chromeHeight: chromeHeight + chromeBorder);
+                contentWidth = fit.Width;
+                contentHeight = fit.Height;
+            }
 
             root.Width = contentWidth;
             root.Height = contentHeight;
@@ -398,16 +431,21 @@ namespace PixlPunkt.UI.Helpers
                 var appWindow = window.AppWindow;
                 if (appWindow != null)
                 {
-                    // Add some padding for window chrome (title bar, borders)
-                    // This is approximate - different platforms may have different chrome sizes
-                    int chromeHeight = 32; // Title bar height
-                    int chromeBorder = 2;  // Window border
-
-                    int windowWidth = (int)contentWidth + (chromeBorder * 2);
-                    int windowHeight = (int)contentHeight + chromeHeight + chromeBorder;
+                    int windowWidth = (int)Math.Ceiling(contentWidth * scale) + (chromeBorder * 2);
+                    int windowHeight = (int)Math.Ceiling(contentHeight * scale) + chromeHeight + chromeBorder;
 
                     var size = new Windows.Graphics.SizeInt32 { Width = windowWidth, Height = windowHeight };
                     appWindow.Resize(size);
+
+                    // A window that fits can still have opened low enough to hang off the screen.
+                    if (haveWorkArea)
+                    {
+                        var at = appWindow.Position;
+                        int x = KeepOnScreen(at.X, windowWidth, workArea.X, workArea.Width);
+                        int y = KeepOnScreen(at.Y, windowHeight, workArea.Y, workArea.Height);
+                        if (x != at.X || y != at.Y)
+                            appWindow.Move(new Windows.Graphics.PointInt32 { X = x, Y = y });
+                    }
                 }
             }
             catch (Exception ex)
@@ -416,6 +454,70 @@ namespace PixlPunkt.UI.Helpers
             }
 
             return window;
+        }
+
+        /// <summary>
+        /// The content size (in DIPs) that fits a screen: no more than
+        /// <paramref name="maxScreenFraction"/> of the work area once the window's chrome and the
+        /// display scale are taken off. A size that already fits comes back unchanged.
+        /// </summary>
+        /// <param name="contentWidth">Wanted content width, DIPs.</param>
+        /// <param name="contentHeight">Wanted content height, DIPs.</param>
+        /// <param name="workAreaWidth">The screen's work area width, physical pixels.</param>
+        /// <param name="workAreaHeight">The screen's work area height, physical pixels.</param>
+        /// <param name="scale">Physical pixels per DIP on that screen.</param>
+        /// <param name="maxScreenFraction">How much of the work area the window may take, 0 to 1.</param>
+        /// <param name="chromeWidth">Window chrome added to the width, physical pixels.</param>
+        /// <param name="chromeHeight">Window chrome added to the height, physical pixels.</param>
+        internal static (double Width, double Height) FitToWorkArea(
+            double contentWidth, double contentHeight,
+            int workAreaWidth, int workAreaHeight,
+            double scale, double maxScreenFraction,
+            int chromeWidth, int chromeHeight)
+        {
+            if (!(scale > 0)) scale = 1.0;
+            double fraction = double.IsNaN(maxScreenFraction) ? 0.90 : Math.Clamp(maxScreenFraction, 0.10, 1.0);
+
+            double maxWidth = Math.Max(1.0, ((workAreaWidth * fraction) - chromeWidth) / scale);
+            double maxHeight = Math.Max(1.0, ((workAreaHeight * fraction) - chromeHeight) / scale);
+
+            return (Math.Min(contentWidth, Math.Floor(maxWidth)), Math.Min(contentHeight, Math.Floor(maxHeight)));
+        }
+
+        /// <summary>
+        /// Where a window edge has to start for the window to lie inside a screen along one axis:
+        /// where it is if it fits there, otherwise pulled back so its far edge is on the screen
+        /// (and never before the screen's near edge).
+        /// </summary>
+        internal static int KeepOnScreen(int position, int length, int screenStart, int screenLength)
+        {
+            int latest = screenStart + screenLength - length;
+            if (position > latest) position = latest;
+            if (position < screenStart) position = screenStart;
+            return position;
+        }
+
+        /// <summary>The work area (physical pixels) of the screen the window is on, where the platform can say.</summary>
+        private static bool TryGetWorkArea(Window window, out Windows.Graphics.RectInt32 workArea)
+        {
+            workArea = default;
+            try
+            {
+                var appWindow = window.AppWindow;
+                if (appWindow == null) return false;
+
+                var area = Microsoft.UI.Windowing.DisplayArea.GetFromWindowId(
+                    appWindow.Id, Microsoft.UI.Windowing.DisplayAreaFallback.Nearest);
+                if (area == null) return false;
+
+                workArea = area.WorkArea;
+                return workArea.Width > 0 && workArea.Height > 0;
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"WindowHost.FitToContent: no work area: {ex.Message}");
+                return false;
+            }
         }
 
         /// <summary>

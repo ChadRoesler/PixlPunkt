@@ -100,6 +100,60 @@ namespace PixlPunkt.Core.Voxel.Editing
             return true;
         }
 
+        /// <summary>
+        /// Sets many faces to one colour as ONE step: one undo, one <see cref="ModelChanged"/>.
+        /// For the bucket, where setting them one at a time would put a history item and a
+        /// redraw behind every face of a fill. Faces that are out of bounds, not there, or
+        /// already that colour are skipped.
+        /// </summary>
+        /// <returns>The faces that actually changed, with the colour each had before.</returns>
+        public IReadOnlyList<(VoxelFaceRef Face, uint Before)> SetFaceColors(
+            IReadOnlyList<VoxelFaceRef> faces, uint colorBgra, string description = "Fill Faces")
+        {
+            var changed = new List<(VoxelFaceRef Face, uint Before)>();
+            if (!HasModel || faces == null || faces.Count == 0)
+                return changed;
+
+            for (int i = 0; i < faces.Count; i++)
+            {
+                var f = faces[i];
+                if (!_model.IsInBounds(f.X, f.Y, f.Z) || !_model.IsOccupied(f.X, f.Y, f.Z))
+                    continue;
+
+                uint before = _model.GetFaceColorBgra(f.X, f.Y, f.Z, f.Face);
+                if (before == colorBgra)
+                    continue;
+
+                _model.SetFaceColorBgra(f.X, f.Y, f.Z, f.Face, colorBgra);
+                changed.Add((f, before));
+            }
+
+            if (changed.Count == 0)
+                return changed;
+
+            _model.DirtyFromSource = true;
+
+            History.Push(new VoxelCommandHistory.DelegateCommand(
+                string.IsNullOrWhiteSpace(description) ? "Fill Faces" : description,
+                undo: () =>
+                {
+                    foreach (var (f, before) in changed)
+                        _model.SetFaceColorBgra(f.X, f.Y, f.Z, f.Face, before);
+                    _model.DirtyFromSource = true;
+                    ModelChanged?.Invoke();
+                },
+                redo: () =>
+                {
+                    foreach (var (f, _) in changed)
+                        _model.SetFaceColorBgra(f.X, f.Y, f.Z, f.Face, colorBgra);
+                    _model.DirtyFromSource = true;
+                    ModelChanged?.Invoke();
+                }));
+
+            ModelChanged?.Invoke();
+            return changed;
+        }
+
         public bool SetSelection(IEnumerable<Int3> voxels, VoxelSelectionMode mode)
         {
             var before = Selection.ToArray();

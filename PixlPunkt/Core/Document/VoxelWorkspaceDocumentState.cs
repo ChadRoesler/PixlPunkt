@@ -69,7 +69,12 @@ namespace PixlPunkt.Core.Document
         public uint ShadowColorBgra { get; set; } = 0xC0000000;
         public float LightShadowStrength { get; set; } = 1f;
         public float LightIntensity { get; set; } = 1f;
+        /// <summary>The old falloff factor; only in force while <see cref="LightFalloffEnd"/> is 0.</summary>
         public float LightFalloff { get; set; } = 0.05f;
+        /// <summary>Full strength out to here (voxel units). See <c>VoxelLightFalloff</c>.</summary>
+        public float LightFalloffStart { get; set; }
+        /// <summary>Nothing from here on (voxel units). 0 = a light from before radii, not converted yet.</summary>
+        public float LightFalloffEnd { get; set; }
         public bool LightCastShadows { get; set; }
 
         public void CopyFromPreviewState(VoxelPreviewDocumentState preview)

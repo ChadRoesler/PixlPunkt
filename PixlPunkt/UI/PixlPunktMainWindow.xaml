@@ -313,6 +313,8 @@
         <!-- Simple tool strip -->
         <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="8" Padding="8" Background="{ThemeResource SolidBackgroundFillColorBaseBrush}">
             <tools:ToolOptionsBar x:Name="OptionsBar"/>
+            <!-- The voxel tools' options, in the same place, while the voxel side is the one being worked in. -->
+            <voxeltools:VoxelToolOptionsBar x:Name="VoxelOptionsBar" Visibility="Collapsed"/>
         </StackPanel>
 
         <!-- ROW 3: Workspace -->
@@ -328,9 +330,10 @@
             <!-- LEFT: ToolRail - Use Grid instead of StackPanel to constrain height -->
             <Grid Grid.Column="0" Background="{ThemeResource SolidBackgroundFillColorBaseBrush}" VerticalAlignment="Stretch">
                 <tools:ToolRail x:Name="ToolRail" MinWidth="102" RequestedTheme="{Binding ElementName=Root, Path=RequestedTheme}" />
+                <!-- No margin: the rail pads itself by the pixel rail's 10, so the two line up. -->
                 <voxeltools:VoxelToolRail x:Name="VoxelGlobalToolRail"
                                           Visibility="Collapsed"
-                                          Margin="8"
+                                          MinWidth="102"
                                           Orientation="Vertical"
                                           ShowLabels="False"
                                           RequestedTheme="{Binding ElementName=Root, Path=RequestedTheme}" />

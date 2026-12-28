@@ -307,9 +307,17 @@ namespace PixlPunkt.UI.CanvasArea
                 CanvasPanePoppedOutChanged?.Invoke(false);
             });
             ApplyPaneLayout();
+            AdoptedByMainWindow(_canvasPopOut);
             _canvasPopOut.Show(owner);
             CanvasPanePoppedOutChanged?.Invoke(true);
         }
+
+        /// <summary>
+        /// A pane in a window of its own is still this document: the main window gives its window
+        /// the app's shortcuts and makes the document current when the window comes forward.
+        /// </summary>
+        private void AdoptedByMainWindow(Window paneWindow)
+            => (App.PixlPunktMainWindow as PixlPunktMainWindow)?.AdoptPaneWindow(paneWindow, this);
 
         /// <summary>Docks a pulled-out canvas back into the tab (closes its window).</summary>
         public void DockCanvasPane()
@@ -350,6 +358,7 @@ namespace PixlPunkt.UI.CanvasArea
                 VoxelWorkspacePresenter.Content = VoxelWorkspace;
                 SetVoxelPaneVisible(true);
             });
+            AdoptedByMainWindow(_popOut);
             _popOut.Show(owner);
         }
 

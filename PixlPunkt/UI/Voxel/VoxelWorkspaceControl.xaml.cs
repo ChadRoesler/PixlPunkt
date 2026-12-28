@@ -62,6 +62,10 @@ namespace PixlPunkt.UI.Voxel
             Paint = 0,
             Sample = 1,
             EraseOverride = 2,
+            /// <summary>The bucket: one click floods the clicked face's colour over the surface.</summary>
+            Fill = 3,
+            /// <summary>The replacer: faces of the background colour under the brush become the foreground colour.</summary>
+            Replace = 4,
         }
 
         private readonly record struct PickedVoxelFace(int X, int Y, int Z, Face Face);
@@ -116,6 +120,8 @@ namespace PixlPunkt.UI.Voxel
             public float LightIntensity;
             public float AmbientIntensity;
             public float LightFalloff;
+            public float LightFalloffStart;
+            public float LightFalloffEnd;
             public bool LightCastShadows;
         }
 
@@ -490,8 +496,48 @@ namespace PixlPunkt.UI.Voxel
                 ViewportVoxelToolRail.ToolState = _voxelToolState;
             }
 
+            // The Light tool's options are this document's light: its own settings object, kept in
+            // step with the document both ways, so the options bar and the sidebar's Lighting
+            // section are two views of one thing. (Before 28 Dec 2026 the tool carried a settings
+            // object shared by every document and connected to none of them.)
+            _voxelToolState.UseOwnSettings(VoxelToolIds.Lighting, _lightingToolSettings);
+            _lightingToolSettings.Changed += OnLightingToolSettingsChanged;
+
             _voxelToolState.ActiveToolChanged += OnVoxelToolChanged;
             EnsureActiveVoxelToolHandler();
+        }
+
+        private readonly VoxelLightingToolSettings _lightingToolSettings = new();
+        private bool _syncingLightingToolSettings;
+
+        /// <summary>An option was changed in the tool options bar: apply it to the document's light.</summary>
+        private void OnLightingToolSettingsChanged()
+        {
+            if (_syncingLightingToolSettings || _suppressVoxelUiEvents)
+                return;
+
+            var before = GetLightingSettingsSnapshot();
+            var next = _lightingToolSettings.ToSnapshot();
+            if (IsLightingSettingsEqual(before, next))
+                return;
+
+            _showFalloffRings = true;
+            ApplyLightingSnapshotToWorkspace(next, before);
+            SyncLightingControlsFromDocument();
+        }
+
+        /// <summary>The document's light changed (sidebar, handle, undo): show it in the tool's options.</summary>
+        private void SyncLightingToolSettingsFromDocument()
+        {
+            _syncingLightingToolSettings = true;
+            try
+            {
+                _lightingToolSettings.SetFromSnapshot(GetLightingSettingsSnapshot(), raiseChanged: true);
+            }
+            finally
+            {
+                _syncingLightingToolSettings = false;
+            }
         }
 
         private void InitializeLightingHistoryDebounce()
@@ -526,7 +572,13 @@ namespace PixlPunkt.UI.Voxel
 
                 SetSliderAndBox(LightingShadowStrengthSlider, LightingShadowStrengthBox, ws.LightShadowStrength, 0f, 1f);
                 SetSliderAndBox(LightingIntensitySlider, LightingIntensityBox, ws.LightIntensity, 0f, 8f);
-                SetSliderAndBox(LightingFalloffSlider, LightingFalloffBox, ws.LightFalloff, 0f, 2f);
+                // The radius boxes go further than their sliders: stretch the slider to hold the value.
+                if (LightingFalloffStartSlider != null && ws.LightFalloffStart > LightingFalloffStartSlider.Maximum)
+                    LightingFalloffStartSlider.Maximum = ws.LightFalloffStart;
+                if (LightingFalloffEndSlider != null && ws.LightFalloffEnd > LightingFalloffEndSlider.Maximum)
+                    LightingFalloffEndSlider.Maximum = ws.LightFalloffEnd;
+                SetSliderAndBox(LightingFalloffStartSlider, LightingFalloffStartBox, ws.LightFalloffStart, 0f, VoxelLightingToolSettings.MaxFalloffRadius);
+                SetSliderAndBox(LightingFalloffEndSlider, LightingFalloffEndBox, ws.LightFalloffEnd, 0f, VoxelLightingToolSettings.MaxFalloffRadius);
 
                 if (LightingPosXBox != null)
                     LightingPosXBox.Value = ws.LightPosX;
@@ -541,6 +593,8 @@ namespace PixlPunkt.UI.Voxel
             {
                 _suppressLightingUiSync = false;
             }
+
+            SyncLightingToolSettingsFromDocument();
         }
 
         private static void SetSliderAndBox(Slider? slider, NumberBox? box, float value, float min, float max)
@@ -566,9 +620,19 @@ namespace PixlPunkt.UI.Voxel
                 ShadowColorBgra = LightingShadowColorSwatch?.Color ?? ws.ShadowColorBgra,
                 ShadowStrength = Math.Clamp((float)(LightingShadowStrengthSlider?.Value ?? ws.LightShadowStrength), 0f, 1f),
                 Intensity = Math.Clamp((float)(LightingIntensitySlider?.Value ?? ws.LightIntensity), 0f, 8f),
-                Falloff = Math.Clamp((float)(LightingFalloffSlider?.Value ?? ws.LightFalloff), 0f, 2f),
+                Falloff = ws.LightFalloff,     // the old factor has no control any more; it rides along untouched
+                FalloffStart = ReadRadius(LightingFalloffStartBox, ws.LightFalloffStart),
+                FalloffEnd = ReadRadius(LightingFalloffEndBox, ws.LightFalloffEnd),
                 CastShadows = LightingCastShadowsCheckBox?.IsChecked == true,
             };
+        }
+
+        /// <summary>A falloff radius as its box has it (the box, not the slider, holds the whole range).</summary>
+        private static float ReadRadius(NumberBox? box, float fallback)
+        {
+            double value = box?.Value ?? double.NaN;
+            if (double.IsNaN(value)) return fallback;
+            return Math.Clamp((float)value, 0f, VoxelLightingToolSettings.MaxFalloffRadius);
         }
 
         private void ApplyLightingFromControls()
@@ -576,6 +640,7 @@ namespace PixlPunkt.UI.Voxel
             if (_suppressVoxelUiEvents || _suppressLightingUiSync)
                 return;
 
+            _showFalloffRings = true;       // a lighting control is in hand: show where the light reaches
             var before = GetLightingSettingsSnapshot();
             bool wasEnabled = before.Enabled;
             var next = BuildLightingSnapshotFromControls();
@@ -607,6 +672,25 @@ namespace PixlPunkt.UI.Voxel
             ws.LightShadowStrength = after.ShadowStrength;
             ws.LightIntensity = after.Intensity;
             ws.LightFalloff = after.Falloff;
+            // The end never sits inside the start: whichever one moved wins, the other follows.
+            float falloffStart = MathF.Max(0f, after.FalloffStart);
+            float falloffEnd = MathF.Max(0f, after.FalloffEnd);
+            // A light that has radii keeps them: an end of 0 means "no radii, use the old curve",
+            // which is not what dragging the end all the way down should do.
+            if (before.FalloffEnd > 0f && falloffEnd < MinFalloffEnd)
+            {
+                falloffEnd = MinFalloffEnd;
+                after.FalloffEnd = falloffEnd;
+            }
+            if (falloffEnd > 0f && falloffStart > falloffEnd)
+            {
+                if (NearlyEqual(after.FalloffEnd, before.FalloffEnd)) falloffEnd = falloffStart;
+                else falloffStart = falloffEnd;
+                after.FalloffStart = falloffStart;
+                after.FalloffEnd = falloffEnd;
+            }
+            ws.LightFalloffStart = falloffStart;
+            ws.LightFalloffEnd = falloffEnd;
             ws.LightCastShadows = after.CastShadows;
 
             _pixelPreviewSpriteCache = null;
@@ -688,6 +772,8 @@ namespace PixlPunkt.UI.Voxel
                 ShadowStrength = src.ShadowStrength,
                 Intensity = src.Intensity,
                 Falloff = src.Falloff,
+                FalloffStart = src.FalloffStart,
+                FalloffEnd = src.FalloffEnd,
                 CastShadows = src.CastShadows,
             };
 
@@ -701,6 +787,8 @@ namespace PixlPunkt.UI.Voxel
                NearlyEqual(a.ShadowStrength, b.ShadowStrength) &&
                NearlyEqual(a.Intensity, b.Intensity) &&
                NearlyEqual(a.Falloff, b.Falloff) &&
+               NearlyEqual(a.FalloffStart, b.FalloffStart) &&
+               NearlyEqual(a.FalloffEnd, b.FalloffEnd) &&
                a.CastShadows == b.CastShadows;
 
         private void OnEditEngineModelChanged()
@@ -749,6 +837,17 @@ namespace PixlPunkt.UI.Voxel
             _pixelPreviewSpriteCache = null;
         }
 
+        /// <summary>
+        /// Shows or hides the strip of tool buttons across the top of the viewport. The main
+        /// window hides it while its own left-hand rail is carrying the voxel tools (two rails
+        /// for one set of tools); a voxel workspace in a window of its own keeps it.
+        /// </summary>
+        public void SetViewportToolStripVisible(bool visible)
+        {
+            if (ViewportToolStrip != null)
+                ViewportToolStrip.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+        }
+
         private void OnVoxelToolChanged(string? toolId)
         {
             if (!string.Equals(toolId, VoxelToolIds.Lighting, StringComparison.Ordinal))
@@ -756,6 +855,7 @@ namespace PixlPunkt.UI.Voxel
 
             EnsureActiveVoxelToolHandler();
             UpdateVoxelSelectionStatusText();
+            UpdateLightHandleOverlay();     // the falloff rings follow the Lighting tool
         }
 
         private void EnsureActiveVoxelToolHandler()

@@ -309,6 +309,10 @@ namespace PixlPunkt.UI
                     break;
                 }
             }
+
+            // A popped-out tab wears the name on its title bar.
+            if (_tabWindows.TryGetValue(doc, out var tabWindow))
+                tabWindow.Title = doc.Name ?? "Untitled";
         }
 
         // ------------- Import SubRoutine ------------

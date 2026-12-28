@@ -118,11 +118,8 @@ namespace PixlPunkt.UI
             Rendering.TransparencyStripeMixer.ApplyTheme(effectiveTheme);
 
             // Update all open tab hosts
-            foreach (var item in DocsTab.TabItems)
-            {
-                if (item is TabViewItem tvi && GetCanvasHostFromTab(tvi) is CanvasHost.CanvasViewHost host)
-                    host.UpdateTransparencyPatternForTheme(effectiveTheme);
-            }
+            foreach (var host in AllOpenDocumentHosts())    // the tabs and the popped-out tabs
+                host.UpdateTransparencyPatternForTheme(effectiveTheme);
 
             // Detached document windows
             foreach (var kv in _docWindows)

@@ -19,7 +19,12 @@ namespace PixlPunkt.Core.Voxel.Tools
         private float _shadowStrength = 1f;
         private float _intensity = 1f;
         private float _falloff = 0.05f;
+        private float _falloffStart;
+        private float _falloffEnd;
         private bool _castShadows;
+
+        /// <summary>The widest a falloff radius may be set, in voxel units.</summary>
+        public const float MaxFalloffRadius = 512f;
 
         public override string DisplayName => "Lighting";
 
@@ -130,6 +135,34 @@ namespace PixlPunkt.Core.Voxel.Tools
             }
         }
 
+        /// <summary>Full strength out to this distance from the light, in voxel units.</summary>
+        public float FalloffStart
+        {
+            get => _falloffStart;
+            set
+            {
+                float clamped = Clamp(value, 0f, MaxFalloffRadius);
+                if (NearlyEqual(_falloffStart, clamped)) return;
+                _falloffStart = clamped;
+                if (_falloffEnd < _falloffStart) _falloffEnd = _falloffStart;   // the end never sits inside the start
+                RaiseChanged();
+            }
+        }
+
+        /// <summary>No light from this distance on, in voxel units.</summary>
+        public float FalloffEnd
+        {
+            get => _falloffEnd;
+            set
+            {
+                float clamped = Clamp(value, 0f, MaxFalloffRadius);
+                if (NearlyEqual(_falloffEnd, clamped)) return;
+                _falloffEnd = clamped;
+                if (_falloffStart > _falloffEnd) _falloffStart = _falloffEnd;
+                RaiseChanged();
+            }
+        }
+
         public bool CastShadows
         {
             get => _castShadows;
@@ -171,17 +204,10 @@ namespace PixlPunkt.Core.Voxel.Tools
                 Tooltip: "Tint in lower-light regions. Alpha controls shadow tint strength.",
                 ShowAlpha: true);
 
-            yield return new SliderOption(
-                "shadowStrength",
-                "Shadow strength",
-                0,
-                1,
-                ShadowStrength,
-                v => ShadowStrength = (float)v,
-                Order: 3,
-                Step: 0.01,
-                Tooltip: "Overall strength of shadow tint and cast-shadow darkening.");
-
+            // The bar across the top carries what Chad listed for the light (27 Dec 2026): light
+            // colour, shadow colour, intensity, falloff, cast shadows. Shadow strength and the
+            // typed position stay in the sidebar's Lighting section, which has the room; the
+            // light itself is dragged in the viewport.
             yield return new SliderOption(
                 "intensity",
                 "Intensity",
@@ -193,48 +219,27 @@ namespace PixlPunkt.Core.Voxel.Tools
                 Step: 0.05,
                 Tooltip: "Diffuse light intensity.");
 
-            yield return new SliderOption(
-                "falloff",
-                "Falloff",
+            // The two rings drawn round the light in the viewport: where the fade starts and stops.
+            yield return new NumberBoxOption(
+                "falloffStart",
+                "Falloff start",
                 0,
-                1,
-                Falloff,
-                v => Falloff = (float)v,
+                MaxFalloffRadius,
+                FalloffStart,
+                v => FalloffStart = (float)v,
                 Order: 5,
-                Step: 0.01,
-                Tooltip: "Distance attenuation factor.");
+                Step: 0.5,
+                Width: 88);
 
             yield return new NumberBoxOption(
-                "positionX",
-                "Pos X",
-                -512,
-                512,
-                PositionX,
-                v => PositionX = (float)v,
+                "falloffEnd",
+                "Falloff end",
+                0,
+                MaxFalloffRadius,
+                FalloffEnd,
+                v => FalloffEnd = (float)v,
                 Order: 6,
-                Step: 1,
-                Width: 88);
-
-            yield return new NumberBoxOption(
-                "positionY",
-                "Pos Y",
-                -512,
-                512,
-                PositionY,
-                v => PositionY = (float)v,
-                Order: 7,
-                Step: 1,
-                Width: 88);
-
-            yield return new NumberBoxOption(
-                "positionZ",
-                "Pos Z",
-                -512,
-                512,
-                PositionZ,
-                v => PositionZ = (float)v,
-                Order: 8,
-                Step: 1,
+                Step: 0.5,
                 Width: 88);
 
             yield return new ToggleOption(
@@ -260,6 +265,8 @@ namespace PixlPunkt.Core.Voxel.Tools
                 !NearlyEqual(_shadowStrength, snapshot.ShadowStrength) ||
                 !NearlyEqual(_intensity, snapshot.Intensity) ||
                 !NearlyEqual(_falloff, snapshot.Falloff) ||
+                !NearlyEqual(_falloffStart, snapshot.FalloffStart) ||
+                !NearlyEqual(_falloffEnd, snapshot.FalloffEnd) ||
                 _castShadows != snapshot.CastShadows;
 
             _enabled = snapshot.Enabled;
@@ -271,6 +278,8 @@ namespace PixlPunkt.Core.Voxel.Tools
             _shadowStrength = Clamp(snapshot.ShadowStrength, 0f, 1f);
             _intensity = Clamp(snapshot.Intensity, 0f, 8f);
             _falloff = Clamp(snapshot.Falloff, 0f, 2f);
+            _falloffEnd = Clamp(snapshot.FalloffEnd, 0f, MaxFalloffRadius);
+            _falloffStart = Clamp(snapshot.FalloffStart, 0f, _falloffEnd);
             _castShadows = snapshot.CastShadows;
 
             if (raiseChanged && changed)
@@ -289,6 +298,8 @@ namespace PixlPunkt.Core.Voxel.Tools
                 ShadowStrength = ShadowStrength,
                 Intensity = Intensity,
                 Falloff = Falloff,
+                FalloffStart = FalloffStart,
+                FalloffEnd = FalloffEnd,
                 CastShadows = CastShadows,
             };
 

@@ -202,6 +202,8 @@ namespace PixlPunkt.UI.Voxel
                 NearlyEqual(_pixelPreviewSpriteCache.LightIntensity, opts.LightIntensity) &&
                 NearlyEqual(_pixelPreviewSpriteCache.AmbientIntensity, opts.AmbientIntensity) &&
                 NearlyEqual(_pixelPreviewSpriteCache.LightFalloff, opts.LightFalloff) &&
+                NearlyEqual(_pixelPreviewSpriteCache.LightFalloffStart, opts.LightFalloffStart) &&
+                NearlyEqual(_pixelPreviewSpriteCache.LightFalloffEnd, opts.LightFalloffEnd) &&
                 _pixelPreviewSpriteCache.LightCastShadows == opts.LightCastShadows;
 
             if (!cacheValid)
@@ -238,6 +240,8 @@ namespace PixlPunkt.UI.Voxel
                 _pixelPreviewSpriteCache.LightIntensity = opts.LightIntensity;
                 _pixelPreviewSpriteCache.AmbientIntensity = opts.AmbientIntensity;
                 _pixelPreviewSpriteCache.LightFalloff = opts.LightFalloff;
+                _pixelPreviewSpriteCache.LightFalloffStart = opts.LightFalloffStart;
+                _pixelPreviewSpriteCache.LightFalloffEnd = opts.LightFalloffEnd;
                 _pixelPreviewSpriteCache.LightCastShadows = opts.LightCastShadows;
             }
 
@@ -291,6 +295,8 @@ namespace PixlPunkt.UI.Voxel
                     LightIntensity = opts.LightIntensity,
                     AmbientIntensity = opts.AmbientIntensity,
                     LightFalloff = opts.LightFalloff,
+                    LightFalloffStart = opts.LightFalloffStart,
+                    LightFalloffEnd = opts.LightFalloffEnd,
                     LightCastShadows = opts.LightCastShadows,
                 };
                 return;
@@ -345,6 +351,8 @@ namespace PixlPunkt.UI.Voxel
                 LightIntensity = src.LightIntensity,
                 AmbientIntensity = src.AmbientIntensity,
                 LightFalloff = src.LightFalloff,
+                LightFalloffStart = src.LightFalloffStart,
+                LightFalloffEnd = src.LightFalloffEnd,
                 LightCastShadows = src.LightCastShadows,
             };
         }
@@ -658,7 +666,7 @@ namespace PixlPunkt.UI.Voxel
             Vector3 lightDir = toLight * invDist;
 
             float ndotl = MathF.Max(0f, Vector3.Dot(normal, lightDir));
-            float attenuation = 1f / (1f + MathF.Max(0f, opts.LightFalloff) * dist);
+            float attenuation = VoxelLightFalloff.Attenuation(dist, opts.LightFalloffStart, opts.LightFalloffEnd, opts.LightFalloff);
             float diffuse = ndotl * MathF.Max(0f, opts.LightIntensity) * attenuation;
 
             float lr = ((opts.LightColor >> 16) & 0xFF) / 255f;

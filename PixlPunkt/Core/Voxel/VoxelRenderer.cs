@@ -73,6 +73,12 @@ namespace PixlPunkt.Core.Voxel
             public bool DrawSurfaceVoxelGrid { get; set; }
             /// <summary>Surface voxel grid line color (packed BGRA, alpha supported).</summary>
             public uint SurfaceVoxelGridColor { get; set; } = 0xB0000000;
+            /// <summary>
+            /// Draw each grid pixel in whichever of the grid color and white stands out against the
+            /// face under it, the way the brush outline picks its ink on the pixel canvas. Off =
+            /// the grid color everywhere, which vanishes on a dark model. Default true.
+            /// </summary>
+            public bool SurfaceVoxelGridAdaptive { get; set; } = true;
             /// <summary>Enable lighting preview shading. Off = flat/unlit face colors.</summary>
             public bool LightingEnabled { get; set; }
             /// <summary>World-space point light position in voxel units.</summary>
@@ -87,8 +93,15 @@ namespace PixlPunkt.Core.Voxel
             public float LightIntensity { get; set; } = 1f;
             /// <summary>Baseline ambient contribution [0..1] applied when lighting is enabled.</summary>
             public float AmbientIntensity { get; set; } = 0.22f;
-            /// <summary>Distance attenuation factor (0 = none).</summary>
+            /// <summary>
+            /// The old distance attenuation factor (0 = none). Used only while the light has no
+            /// radii (<see cref="LightFalloffEnd"/> is 0); see <see cref="VoxelLightFalloff"/>.
+            /// </summary>
             public float LightFalloff { get; set; } = 0.05f;
+            /// <summary>The light is at full strength out to this distance (voxel units).</summary>
+            public float LightFalloffStart { get; set; }
+            /// <summary>The light is gone from this distance on (voxel units). 0 = no radii: the old curve.</summary>
+            public float LightFalloffEnd { get; set; }
             /// <summary>Enable hard voxel cast shadows for the point light.</summary>
             public bool LightCastShadows { get; set; }
         }
@@ -288,7 +301,8 @@ namespace PixlPunkt.Core.Voxel
 
             if (options.DrawSurfaceVoxelGrid && surfaceIdBuffer != null)
             {
-                ApplySurfaceVoxelGrid(buffer, depthBuffer, surfaceIdBuffer, width, height, options.SurfaceVoxelGridColor);
+                ApplySurfaceVoxelGrid(buffer, depthBuffer, surfaceIdBuffer, width, height,
+                    options.SurfaceVoxelGridColor, options.SurfaceVoxelGridAdaptive);
             }
 
             if (options.DrawOutline)
@@ -345,7 +359,7 @@ namespace PixlPunkt.Core.Voxel
             Vector3 lightDir = toLight * invDist;
 
             float ndotl = MathF.Max(0f, Vector3.Dot(Vector3.Normalize(faceNormal), lightDir));
-            float attenuation = 1f / (1f + MathF.Max(0f, opts.LightFalloff) * dist);
+            float attenuation = VoxelLightFalloff.Attenuation(dist, opts.LightFalloffStart, opts.LightFalloffEnd, opts.LightFalloff);
             float diffuse = ndotl * MathF.Max(0f, opts.LightIntensity) * attenuation;
             float ambient = Math.Clamp(opts.AmbientIntensity, 0f, 1f);
             if (inShadow)
@@ -741,11 +755,15 @@ namespace PixlPunkt.Core.Voxel
             int[] surfaceIdBuffer,
             int width,
             int height,
-            uint gridColor)
+            uint gridColor,
+            bool adaptive)
         {
             int pixelCount = width * height;
             if (surfaceIdBuffer.Length != pixelCount || depthBuffer.Length != pixelCount)
                 return;
+
+            // The light ink: white at the grid color's own alpha.
+            uint lightInk = (gridColor & 0xFF000000) | 0x00FFFFFF;
 
             for (int y = 0; y < height; y++)
             {
@@ -786,10 +804,40 @@ namespace PixlPunkt.Core.Voxel
 
                     if (draw)
                     {
-                        AlphaBlendPixel(buffer, idx * 4, gridColor);
+                        // Each pixel is read before it is written and written once, so the ink is
+                        // chosen against the face, never against a line already drawn.
+                        int bi = idx * 4;
+                        uint ink = adaptive && WantsLightInk(buffer[bi + 2], buffer[bi + 1], buffer[bi]) ? lightInk : gridColor;
+                        AlphaBlendPixel(buffer, bi, ink);
                     }
                 }
             }
+        }
+
+        private static readonly float[] SrgbToLinear = BuildSrgbToLinear();
+
+        private static float[] BuildSrgbToLinear()
+        {
+            var table = new float[256];
+            for (int i = 0; i < 256; i++)
+            {
+                float c = i / 255f;
+                table[i] = c <= 0.04045f ? c / 12.92f : MathF.Pow((c + 0.055f) / 1.055f, 2.4f);
+            }
+            return table;
+        }
+
+        /// <summary>
+        /// True when white stands out more than black against this color: the same contrast
+        /// test as <c>ColorUtil.HighContrastInk</c>, which the brush outline uses on the pixel
+        /// canvas, done from a table because it runs for every grid pixel of every frame.
+        /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private static bool WantsLightInk(byte r, byte g, byte b)
+        {
+            float luminance = 0.2126f * SrgbToLinear[r] + 0.7152f * SrgbToLinear[g] + 0.0722f * SrgbToLinear[b];
+            // (1.05 / (L + 0.05)) >= ((L + 0.05) / 0.05)  <=>  L <= sqrt(1.05 * 0.05) - 0.05
+            return luminance <= 0.17912878f;
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]

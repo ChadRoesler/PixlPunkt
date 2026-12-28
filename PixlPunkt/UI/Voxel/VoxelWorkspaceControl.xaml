@@ -170,21 +170,49 @@
                                         <ColumnDefinition Width="*"/>
                                         <ColumnDefinition Width="72"/>
                                     </Grid.ColumnDefinitions>
-                                    <TextBlock Grid.Column="0" Text="Falloff" Style="{StaticResource VoxelSidebarLabelStyle}" VerticalAlignment="Center"/>
+                                    <!-- The two rings round the light in the viewport, in voxels: full strength
+                                         out to Start, nothing past End, a straight fade between. The sliders
+                                         reach 128; the boxes take anything up to 512. -->
+                                    <TextBlock Grid.Column="0" Text="Fade start" Style="{StaticResource VoxelSidebarLabelStyle}" VerticalAlignment="Center"
+                                               ToolTipService.ToolTip="The light is at full strength out to this distance (the inner rings)."/>
                                     <Slider Grid.Column="1"
-                                            x:Name="LightingFalloffSlider"
+                                            x:Name="LightingFalloffStartSlider"
                                             Minimum="0"
-                                            Maximum="2"
-                                            StepFrequency="0.01"
-                                            ValueChanged="LightingFalloffSlider_Changed"/>
+                                            Maximum="128"
+                                            StepFrequency="0.5"
+                                            ValueChanged="LightingFalloffStartSlider_Changed"/>
                                     <NumberBox Grid.Column="2"
-                                               x:Name="LightingFalloffBox"
+                                               x:Name="LightingFalloffStartBox"
                                                Margin="8,0,0,0"
                                                Minimum="0"
-                                               Maximum="2"
-                                               SmallChange="0.01"
+                                               Maximum="512"
+                                               SmallChange="0.5"
                                                Style="{StaticResource VoxelSidebarNumberBoxStyle}"
-                                               ValueChanged="LightingFalloffBox_Changed"/>
+                                               ValueChanged="LightingFalloffStartBox_Changed"/>
+                                </Grid>
+
+                                <Grid Width="220">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="76"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="72"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="Fade end" Style="{StaticResource VoxelSidebarLabelStyle}" VerticalAlignment="Center"
+                                               ToolTipService.ToolTip="No light reaches past this distance (the outer, dashed rings)."/>
+                                    <Slider Grid.Column="1"
+                                            x:Name="LightingFalloffEndSlider"
+                                            Minimum="0"
+                                            Maximum="128"
+                                            StepFrequency="0.5"
+                                            ValueChanged="LightingFalloffEndSlider_Changed"/>
+                                    <NumberBox Grid.Column="2"
+                                               x:Name="LightingFalloffEndBox"
+                                               Margin="8,0,0,0"
+                                               Minimum="0"
+                                               Maximum="512"
+                                               SmallChange="0.5"
+                                               Style="{StaticResource VoxelSidebarNumberBoxStyle}"
+                                               ValueChanged="LightingFalloffEndBox_Changed"/>
                                 </Grid>
 
                                 <Border Style="{StaticResource VoxelSidebarSeparatorStyle}"/>
@@ -682,8 +710,10 @@
                     <Image x:Name="ViewportImage"
                            Stretch="Uniform"/>
 
-                    <!-- Top viewport voxel tool strip -->
-                    <Border HorizontalAlignment="Left"
+                    <!-- Top viewport voxel tool strip. Hidden while the window's own tool rail is
+                         showing the voxel tools; it is the only rail a popped-out voxel window has. -->
+                    <Border x:Name="ViewportToolStrip"
+                            HorizontalAlignment="Left"
                             VerticalAlignment="Top"
                             Margin="8,8,0,0"
                             Padding="4"

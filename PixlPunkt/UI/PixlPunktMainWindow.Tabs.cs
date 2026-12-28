@@ -38,11 +38,26 @@ namespace PixlPunkt.UI
         // TAB CREATION
         //////////////////////////////////////////////////////////////////
 
-        private TabViewItem MakeTab(CanvasDocument doc)
+        /// <param name="doc">The document the tab is for.</param>
+        /// <param name="existing">
+        /// The workspace to put in the tab when the document already has one: a popped-out tab
+        /// coming back (<see cref="DockWorkspaceAsTab"/>). Null builds a new workspace.
+        /// </param>
+        private TabViewItem MakeTab(CanvasDocument doc, DocumentWorkspaceHost? existing = null)
         {
-            var workspaceHost = new DocumentWorkspaceHost(doc, _palette);
-            workspaceHost.VoxelPaneVisibilityChanged += _ => UpdateGlobalToolRailMode();
-            workspaceHost.VoxelPaneActiveChanged += _ => UpdateGlobalToolRailMode();
+            var workspaceHost = existing ?? new DocumentWorkspaceHost(doc, _palette);
+            if (existing == null)
+            {
+                // Hooked once per workspace, and it keeps them wherever it goes (tab or window).
+                workspaceHost.VoxelPaneVisibilityChanged += _ => UpdateGlobalToolRailMode();
+                workspaceHost.VoxelPaneActiveChanged += active =>
+                {
+                    if (active) MakeDocumentCurrent(workspaceHost);
+                    UpdateGlobalToolRailMode();
+                };
+                // Click into a canvas and its document is the current one.
+                workspaceHost.CanvasHost.CanvasInteracted += () => MakeDocumentCurrent(workspaceHost);
+            }
             var host = workspaceHost.CanvasHost;
             // Determine effective theme: prefer runtime-forced value, fall back to persisted setting, then to system
             var effectiveTheme = _stripeForcedTheme ?? (AppSettings.Instance.StripeTheme != StripeThemeChoice.System
@@ -133,14 +148,11 @@ namespace PixlPunkt.UI
         // DOCUMENT WINDOW MANAGEMENT
         //////////////////////////////////////////////////////////////////
 
-        /// <summary>Opens a document in a window of its own, or brings its window forward.</summary>
-        /// <param name="doc">The document to show.</param>
-        /// <param name="wholeWorkspace">
-        /// True when the document's tab is being moved into the window, so the window gets
-        /// everything the tab had (the voxel workspace too). False for a second view of a
-        /// document that keeps its tab: the canvas alone.
-        /// </param>
-        private void OpenDocInWindow(CanvasDocument doc, bool wholeWorkspace = false)
+        /// <summary>
+        /// Opens a second view of a document that keeps its tab (the canvas alone), or brings
+        /// that window forward. Moving the tab itself out is <see cref="DetachTabToWindow"/>.
+        /// </summary>
+        private void OpenDocInWindow(CanvasDocument doc)
         {
             if (_docWindows.TryGetValue(doc, out var existing))
             {
@@ -148,7 +160,7 @@ namespace PixlPunkt.UI
                 return;
             }
 
-            var win = new DocumentWindow(doc, _palette, _toolState, wholeWorkspace);
+            var win = new DocumentWindow(doc, _palette, _toolState);
             // Apply current forced/system stripe theme to detached document window host
             try
             {
@@ -171,17 +183,30 @@ namespace PixlPunkt.UI
             win.Activate();
         }
 
+        /// <summary>
+        /// Moves a tab out of the strip into a window of its own, taking the tab's own workspace
+        /// with it. Closing that window brings it back (see PixlPunktMainWindow.PoppedTabs.cs).
+        /// </summary>
         private void DetachTabToWindow(TabViewItem tab, CanvasDocument doc)
         {
-            // The tab is about to go, and the window that replaces it has a canvas of its own.
-            // Anything this tab had out in a window comes home first, or it is left open and
-            // belonging to nothing.
             var leaving = GetDocumentWorkspaceHost(tab);
-            leaving?.DockCanvasPane();
-            leaving?.DockVoxelPane();
+            if (leaving == null) return;
+
+            // Let go of it as the current document here, while it is certain which host that is:
+            // the tab strip may report the selection change before or after the tab is emptied.
+            if (ReferenceEquals(CurrentHost, leaving.CanvasHost))
+            {
+                leaving.CanvasHost.CommitSelection();
+                DetachHost(leaving.CanvasHost);
+            }
 
             DocsTab.TabItems.Remove(tab);
-            OpenDocInWindow(doc, wholeWorkspace: true);
+            tab.Content = null;                 // the workspace is about to have another parent
+            tab.ContextFlyout = null;
+            // One turn of the dispatcher, so the tab strip has let go of the workspace before a
+            // window takes it.
+            DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low,
+                () => OpenTabWindow(doc, leaving));
             if (DocsTab.TabItems.Count == 0)
             {
                 LayersPanel.Bind(null);
@@ -498,13 +523,24 @@ namespace PixlPunkt.UI
                 GetCanvasHostFromTab(oldTab) is CanvasViewHost oldHost)
             {
                 oldHost.CommitSelection();
-                DetachHost(oldHost);
+                // Only if it is the current one: with a popped-out tab current, the tab that was
+                // selected here is not what the panels are bound to, and detaching it would
+                // unbind them from the document that is.
+                if (ReferenceEquals(CurrentHost, oldHost))
+                    DetachHost(oldHost);
             }
 
             if (DocsTab.SelectedItem is TabViewItem newTab &&
                 GetCanvasHostFromTab(newTab) is CanvasViewHost newHost)
             {
+                // Picking a tab makes it the current document, whatever was (a popped-out tab).
+                if (CurrentHost is { } current && !ReferenceEquals(current, newHost))
+                    DetachHost(current);
                 AttachHost(newHost);
+            }
+            else if (FindTabWindow(CurrentHost) != null)
+            {
+                // No tab is selected, and the current document is in a window of its own: it stays.
             }
             else
             {
@@ -906,8 +942,10 @@ namespace PixlPunkt.UI
             return tab.Content as CanvasViewHost;
         }
 
+        /// <summary>The current document's workspace: a popped-out tab's when that is the one being worked in.</summary>
         private DocumentWorkspaceHost? GetActiveDocumentWorkspaceHost()
-            => DocsTab.SelectedItem is TabViewItem tab ? GetDocumentWorkspaceHost(tab) : null;
+            => FindTabWindow(CurrentHost)?.Workspace
+               ?? (DocsTab.SelectedItem is TabViewItem tab ? GetDocumentWorkspaceHost(tab) : null);
     }
 }
 

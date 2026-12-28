@@ -99,25 +99,46 @@ namespace PixlPunkt.UI.Voxel
             ApplyLightingFromControls();
         }
 
-        private void LightingFalloffSlider_Changed(object sender, RangeBaseValueChangedEventArgs e)
+        /// <summary>The smallest end radius a light with radii may have, in voxels (0 would mean "none").</summary>
+        private const float MinFalloffEnd = 0.5f;
+
+        private void LightingFalloffStartSlider_Changed(object sender, RangeBaseValueChangedEventArgs e)
+            => FalloffSliderMoved(LightingFalloffStartBox, e.NewValue);
+
+        private void LightingFalloffStartBox_Changed(NumberBox sender, NumberBoxValueChangedEventArgs args)
+            => FalloffBoxTyped(LightingFalloffStartSlider, sender.Value);
+
+        private void LightingFalloffEndSlider_Changed(object sender, RangeBaseValueChangedEventArgs e)
+            => FalloffSliderMoved(LightingFalloffEndBox, e.NewValue);
+
+        private void LightingFalloffEndBox_Changed(NumberBox sender, NumberBoxValueChangedEventArgs args)
+            => FalloffBoxTyped(LightingFalloffEndSlider, sender.Value);
+
+        private void FalloffSliderMoved(NumberBox? box, double value)
         {
             if (_suppressLightingUiSync) return;
-            if (LightingFalloffBox != null && !NearlyEqual(LightingFalloffBox.Value, e.NewValue))
+            if (box != null && !NearlyEqual(box.Value, value))
             {
                 _suppressLightingUiSync = true;
-                LightingFalloffBox.Value = e.NewValue;
+                box.Value = value;
                 _suppressLightingUiSync = false;
             }
             ApplyLightingFromControls();
         }
 
-        private void LightingFalloffBox_Changed(NumberBox sender, NumberBoxValueChangedEventArgs args)
+        /// <summary>
+        /// A radius typed into the box. The box goes further than the slider does (a big model
+        /// wants a big radius, and a slider that long could not be set finely), so the slider is
+        /// stretched to hold the number instead of clipping it.
+        /// </summary>
+        private void FalloffBoxTyped(Slider? slider, double value)
         {
-            if (_suppressLightingUiSync) return;
-            if (LightingFalloffSlider != null && !NearlyEqual(LightingFalloffSlider.Value, sender.Value))
+            if (_suppressLightingUiSync || double.IsNaN(value)) return;
+            if (slider != null && !NearlyEqual(slider.Value, value))
             {
                 _suppressLightingUiSync = true;
-                LightingFalloffSlider.Value = sender.Value;
+                if (value > slider.Maximum) slider.Maximum = value;
+                slider.Value = value;
                 _suppressLightingUiSync = false;
             }
             ApplyLightingFromControls();
@@ -355,6 +376,163 @@ namespace PixlPunkt.UI.Voxel
             }
         }
 
+        /// <summary>
+        /// Paints all six faces of one voxel (the face-paint brush with Shift held), as one undo
+        /// step. Faces already that colour are left alone; a voxel already that colour all over
+        /// leaves nothing in the history.
+        /// </summary>
+        private void PaintWholeVoxelFromTool(int x, int y, int z, uint bgra)
+        {
+            bool openedTransaction = !_editEngine.History.IsTransactionOpen;
+            if (openedTransaction)
+                _editEngine.BeginHistoryTransaction("Paint Voxel");
+
+            try
+            {
+                foreach (VoxelFace face in WholeVoxel)
+                    SetFaceColorFromTool(x, y, z, face, bgra);
+
+                if (openedTransaction)
+                    _editEngine.CommitHistoryTransaction();
+            }
+            catch
+            {
+                if (openedTransaction)
+                    _editEngine.CancelHistoryTransaction();
+                throw;
+            }
+        }
+
+        /// <summary>
+        /// Sets many faces to one colour as one undo step (the bucket). The model is written in
+        /// one go by the edit engine and redrawn once; the per-face overrides that survive a
+        /// rebuild from the tiles are written in one pass beside it.
+        /// </summary>
+        /// <returns>How many faces changed.</returns>
+        private int FillFacesFromTool(IReadOnlyList<VoxelFaceRef> faces, uint bgra)
+        {
+            if (faces == null || faces.Count == 0)
+                return 0;
+
+            var state = _document.VoxelPreviewState;
+            bool openedTransaction = !_editEngine.History.IsTransactionOpen;
+            if (openedTransaction)
+                _editEngine.BeginHistoryTransaction("Fill Faces");
+
+            try
+            {
+                var changed = _editEngine.SetFaceColors(faces, bgra, "Fill Faces");
+                if (changed.Count == 0)
+                {
+                    if (openedTransaction)
+                        _editEngine.CancelHistoryTransaction();
+                    return 0;
+                }
+
+                // What each face's override was, so undo can put exactly that back.
+                var existing = IndexFaceOverrides(state);
+                var before = new (VoxelFaceRef Face, bool Present, uint Color)[changed.Count];
+                var after = new (VoxelFaceRef Face, bool Present, uint Color)[changed.Count];
+                for (int i = 0; i < changed.Count; i++)
+                {
+                    var f = changed[i].Face;
+                    bool had = existing.TryGetValue((f.X, f.Y, f.Z, f.Face), out int at);
+                    before[i] = (f, had, had ? state.FaceColorOverrides[at].ColorBgra : 0u);
+                    after[i] = (f, true, bgra);
+                }
+
+                state.HasState = true;
+                WriteFaceOverrides(state, after);
+
+                _editEngine.History.Push(new VoxelCommandHistory.DelegateCommand(
+                    "Fill Face Overrides",
+                    undo: () =>
+                    {
+                        WriteFaceOverrides(state, before);
+                        PersistVoxelPreviewStateToDocument();
+                    },
+                    redo: () =>
+                    {
+                        WriteFaceOverrides(state, after);
+                        PersistVoxelPreviewStateToDocument();
+                    }));
+
+                _document.VoxelModel.SourceKind = VoxelModelSourceKind.Hybrid;
+                PersistVoxelPreviewStateToDocument();
+                if (openedTransaction)
+                    _editEngine.CommitHistoryTransaction();
+                return changed.Count;
+            }
+            catch
+            {
+                if (openedTransaction)
+                    _editEngine.CancelHistoryTransaction();
+                throw;
+            }
+        }
+
+        private static Dictionary<(int, int, int, Face), int> IndexFaceOverrides(VoxelPreviewDocumentState state)
+        {
+            var list = state.FaceColorOverrides;
+            var index = new Dictionary<(int, int, int, Face), int>(list.Count);
+            for (int i = 0; i < list.Count; i++)
+                index[(list[i].X, list[i].Y, list[i].Z, list[i].Face)] = i;
+            return index;
+        }
+
+        /// <summary>
+        /// Writes a batch of face overrides (set to a colour, or removed) in one pass. The
+        /// override list is searched end to end for every single write otherwise, which a fill
+        /// of a few thousand faces turns into millions of comparisons.
+        /// </summary>
+        private static void WriteFaceOverrides(
+            VoxelPreviewDocumentState state,
+            IReadOnlyList<(VoxelFaceRef Face, bool Present, uint Color)> entries)
+        {
+            var list = state.FaceColorOverrides;
+            var index = IndexFaceOverrides(state);
+            HashSet<int>? removed = null;
+
+            for (int i = 0; i < entries.Count; i++)
+            {
+                var (f, present, color) = entries[i];
+                var key = (f.X, f.Y, f.Z, f.Face);
+                if (present)
+                {
+                    if (index.TryGetValue(key, out int at))
+                    {
+                        list[at].ColorBgra = color;
+                    }
+                    else
+                    {
+                        list.Add(new VoxelFaceColorOverride(f.X, f.Y, f.Z, f.Face, color));
+                        index[key] = list.Count - 1;
+                    }
+                }
+                else if (index.TryGetValue(key, out int at))
+                {
+                    (removed ??= []).Add(at);
+                }
+            }
+
+            if (removed == null)
+                return;
+
+            var kept = new List<VoxelFaceColorOverride>(list.Count - removed.Count);
+            for (int i = 0; i < list.Count; i++)
+            {
+                if (!removed.Contains(i))
+                    kept.Add(list[i]);
+            }
+            list.Clear();
+            list.AddRange(kept);
+        }
+
+        private static readonly VoxelFace[] WholeVoxel =
+        [
+            VoxelFace.Front, VoxelFace.Back, VoxelFace.Left, VoxelFace.Right, VoxelFace.Top, VoxelFace.Bottom,
+        ];
+
         private void ClearFaceColorOverrideFromTool(int x, int y, int z, VoxelFace face)
         {
             var coreFace = ToCoreFace(face);
@@ -427,6 +605,8 @@ namespace PixlPunkt.UI.Voxel
                 ShadowStrength = ws.LightShadowStrength,
                 Intensity = ws.LightIntensity,
                 Falloff = ws.LightFalloff,
+                FalloffStart = ws.LightFalloffStart,
+                FalloffEnd = ws.LightFalloffEnd,
                 CastShadows = ws.LightCastShadows,
             };
         }
@@ -444,6 +624,7 @@ namespace PixlPunkt.UI.Voxel
             if (!IsLegacyLightingDefaults(ws))
             {
                 _lastAutoLightingPresetVolumeSize = size;
+                GiveLegacyLightItsRadii();
                 return;
             }
 
@@ -457,8 +638,167 @@ namespace PixlPunkt.UI.Voxel
             ws.ShadowColorBgra = 0xC0000000;
             ws.LightShadowStrength = 1f;
 
+            // A light nobody has set up yet gets rings that frame the model: the near side inside
+            // full strength, the far side well into the fade.
+            GetModelSphere(out var centre, out float radius);
+            var radii = VoxelLightFalloff.Recommended(
+                Vector3.Distance(new Vector3(ws.LightPosX, ws.LightPosY, ws.LightPosZ), centre), radius);
+            ws.LightFalloffStart = radii.Start;
+            ws.LightFalloffEnd = radii.End;
+
             _lastAutoLightingPresetVolumeSize = size;
             SyncLightingControlsFromDocument();
+        }
+
+        /// <summary>The model as a ball: the middle of what is occupied, and how far its corners reach.</summary>
+        private void GetModelSphere(out Vector3 centre, out float radius)
+        {
+            if (_hasOccupiedBounds)
+            {
+                centre = (_occupiedBoundsMin + _occupiedBoundsMax) * 0.5f;
+                // The bounds are of voxel centres: add the half voxel to its corner.
+                radius = Vector3.Distance(_occupiedBoundsMin, _occupiedBoundsMax) * 0.5f + 0.87f;
+                return;
+            }
+
+            centre = Vector3.Zero;
+            radius = MathF.Max(1f, (_lastVolume?.Size ?? 1) * 0.87f);
+        }
+
+        /// <summary>
+        /// A light saved before it had radii (<c>LightFalloffEnd == 0</c>) is given the pair that
+        /// lights THIS model the way its old falloff number did, with its intensity scaled to
+        /// match where needed, so the file looks as it did and has rings to show for it.
+        /// </summary>
+        private void GiveLegacyLightItsRadii()
+        {
+            var ws = _document.VoxelWorkspace;
+            if (VoxelLightFalloff.HasRadii(ws.LightFalloffEnd) || _lastVolume == null || _lastVolume.OccupiedCount <= 0)
+                return;
+
+            GetModelSphere(out var centre, out float radius);
+            float toCentre = Vector3.Distance(new Vector3(ws.LightPosX, ws.LightPosY, ws.LightPosZ), centre);
+            var radii = VoxelLightFalloff.FromLegacy(ws.LightFalloff, MathF.Max(0f, toCentre - radius), toCentre + radius);
+
+            ws.LightFalloffStart = MathF.Min(radii.Start, VoxelLightingToolSettings.MaxFalloffRadius);
+            ws.LightFalloffEnd = Math.Clamp(radii.End, MinFalloffEnd, VoxelLightingToolSettings.MaxFalloffRadius);
+            ws.LightIntensity = Math.Clamp(ws.LightIntensity * radii.IntensityScale, 0f, 8f);
+            _pixelPreviewSpriteCache = null;
+            SyncLightingControlsFromDocument();
+        }
+
+        // ════════════════════════════════════════════════════════════════════
+        // THE FALLOFF RINGS
+        // ════════════════════════════════════════════════════════════════════
+
+        private const int FalloffRingSegments = 64;
+        private Canvas? _lightRingCanvas;
+        private readonly Polyline[] _lightRings = new Polyline[6];
+
+        /// <summary>
+        /// Set when a lighting control or the light handle was the last thing touched, so the
+        /// rings are up while the light is being worked on and out of the way while painting.
+        /// </summary>
+        private bool _showFalloffRings;
+
+        /// <summary>
+        /// Draws where the light's fade starts and stops: for each of the two radii, three
+        /// circles round the light, one in each of the XY, YZ and XZ planes, which together read
+        /// as a ball from any angle. The start rings are solid, the end rings dashed.
+        /// </summary>
+        /// <remarks>
+        /// Chad, 27 Dec 2026, with a sketch of three rings making a sphere: "being able to see
+        /// where the falloff starts and stops (this was a thing i loved in maya that made lighting
+        /// soooo much easier)."
+        /// </remarks>
+        private void UpdateLightFalloffRings()
+        {
+            if (LightHandleLayer == null)
+                return;
+
+            var ws = _document.VoxelWorkspace;
+            bool lightIsBeingWorkedOn =
+                _showFalloffRings ||
+                _pointerDragMode == PointerDragMode.LightHandle ||
+                string.Equals(_voxelToolState.ActiveToolId, VoxelToolIds.Lighting, StringComparison.Ordinal);
+
+            Windows.Foundation.Rect imageRect = default;
+            bool show = _lastVolume != null && _lastVolume.OccupiedCount > 0 &&
+                        ws.LightingEnabled &&
+                        VoxelLightFalloff.HasRadii(ws.LightFalloffEnd) &&
+                        lightIsBeingWorkedOn &&
+                        TryGetPresentedImageRectInHostDip(out imageRect);
+            if (!show)
+            {
+                if (_lightRingCanvas != null)
+                    _lightRingCanvas.Visibility = Visibility.Collapsed;
+                return;
+            }
+
+            if (_lightRingCanvas == null)
+            {
+                _lightRingCanvas = new Canvas { IsHitTestVisible = false };
+                for (int i = 0; i < _lightRings.Length; i++)
+                {
+                    bool endRing = i >= 3;
+                    _lightRings[i] = new Polyline
+                    {
+                        StrokeThickness = endRing ? 1.0 : 1.5,
+                        Opacity = endRing ? 0.75 : 0.95,
+                        StrokeLineJoin = PenLineJoin.Round,
+                        IsHitTestVisible = false,
+                    };
+                    if (endRing)
+                        _lightRings[i].StrokeDashArray = new DoubleCollection { 5, 4 };
+                    _lightRingCanvas.Children.Add(_lightRings[i]);
+                }
+                LightHandleLayer.Children.Insert(0, _lightRingCanvas);    // under the handle
+            }
+
+            _lightRingCanvas.Visibility = Visibility.Visible;
+            // A ring is usually bigger than the picture: keep it inside the viewport image.
+            _lightRingCanvas.Clip = new RectangleGeometry { Rect = imageRect };
+
+            var lightColor = BgraToColor(ws.LightColorBgra);
+            lightColor.A = 255;
+            var stroke = new SolidColorBrush(lightColor);
+            Vector3 light = GetCurrentLightPosition();
+
+            for (int i = 0; i < _lightRings.Length; i++)
+            {
+                var ring = _lightRings[i];
+                float radius = i < 3 ? ws.LightFalloffStart : ws.LightFalloffEnd;
+                if (radius <= 0.01f)
+                {
+                    ring.Visibility = Visibility.Collapsed;
+                    continue;
+                }
+
+                (Vector3 u, Vector3 v) = (i % 3) switch
+                {
+                    0 => (Vector3.UnitX, Vector3.UnitY),
+                    1 => (Vector3.UnitY, Vector3.UnitZ),
+                    _ => (Vector3.UnitX, Vector3.UnitZ),
+                };
+
+                var points = new PointCollection();
+                bool projected = true;
+                for (int s = 0; s <= FalloffRingSegments; s++)
+                {
+                    float angle = s * (MathF.Tau / FalloffRingSegments);
+                    Vector3 world = light + ((u * MathF.Cos(angle)) + (v * MathF.Sin(angle))) * radius;
+                    if (!TryProjectWorldToHostDip(world, out var host, out _))
+                    {
+                        projected = false;
+                        break;
+                    }
+                    points.Add(new Windows.Foundation.Point(host.X, host.Y));
+                }
+
+                ring.Stroke = stroke;
+                ring.Points = points;
+                ring.Visibility = projected ? Visibility.Visible : Visibility.Collapsed;
+            }
         }
 
         private static bool IsLegacyLightingDefaults(VoxelWorkspaceDocumentState ws)
